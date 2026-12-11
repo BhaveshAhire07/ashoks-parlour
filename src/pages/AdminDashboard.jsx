@@ -253,7 +253,7 @@ const AdminDashboard = () => {
             };
         }
 
-        // Real-time subscription — new booking appears instantly
+        // Real-time subscription + 30s polling fallback (handles proxied environments)
         const subscription = supabase
             .channel('bookings-channel')
             .on('postgres_changes', {
@@ -265,8 +265,13 @@ const AdminDashboard = () => {
             })
             .subscribe();
 
+        const pollTimer = setInterval(() => {
+            if (isMounted) fetchBookings();
+        }, 30000);
+
         return () => {
             isMounted = false;
+            clearInterval(pollTimer);
             window.removeEventListener(LOCAL_BOOKINGS_EVENT, handleLocalUpdate);
             supabase.removeChannel(subscription);
         };

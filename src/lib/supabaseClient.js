@@ -5,6 +5,16 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
+const isHostedProduction =
+    import.meta.env.PROD &&
+    typeof window !== 'undefined' &&
+    !['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+// Route production Supabase traffic through Vercel's /sb edge proxy so regional ISP DNS blocks on *.supabase.co cannot break auth/DB
+const effectiveSupabaseUrl = isHostedProduction
+    ? `${window.location.origin}/sb`
+    : supabaseUrl;
+
 export const supabase = isSupabaseConfigured
-    ? createClient(supabaseUrl, supabaseAnonKey)
+    ? createClient(effectiveSupabaseUrl, supabaseAnonKey)
     : null;
