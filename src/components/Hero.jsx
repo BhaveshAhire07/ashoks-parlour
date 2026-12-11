@@ -15,6 +15,7 @@ const Hero = ({ onOpenBooking }) => {
     const scaleContent = useTransform(scrollYProgress, [0, 1], [1, 0.95]);
 
     const [isMobile, setIsMobile] = useState(false);
+    const [videoFailed, setVideoFailed] = useState(false);
     useEffect(() => {
         const checkMobile = () => setIsMobile(window.innerWidth < 768);
         checkMobile();
@@ -28,18 +29,25 @@ const Hero = ({ onOpenBooking }) => {
                 className="absolute inset-0 z-0"
                 style={{ y: isMobile ? 0 : yBg }}
             >
-                <video
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    preload="auto"
-                    poster="/hero-bg.png"
+                <img
+                    src="/hero-bg.png"
+                    alt="Mr. Ashok Men's Parlour"
                     className="w-full h-full object-cover opacity-50 scale-110"
-                >
-                    <source src="/hero-video.mp4" type="video/mp4" />
-                    Your browser does not support the video tag.
-                </video>
+                />
+                {!videoFailed && (
+                    <video
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        preload="auto"
+                        poster="/hero-bg.png"
+                        onError={() => setVideoFailed(true)}
+                        className="absolute inset-0 w-full h-full object-cover opacity-50 scale-110"
+                    >
+                        <source src="/hero-video.mp4" type="video/mp4" onError={() => setVideoFailed(true)} />
+                    </video>
+                )}
                 {/* Refined Gradient Overlay */}
                 <div className="absolute inset-0 bg-gradient-to-b from-charcoal-950/90 via-charcoal-950/20 to-charcoal-950" />
                 <div className="absolute inset-0 bg-gradient-to-r from-charcoal-950 via-transparent to-charcoal-950/40" />

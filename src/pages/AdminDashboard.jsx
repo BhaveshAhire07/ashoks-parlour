@@ -36,7 +36,7 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import { SERVICES, STAFF, BUSINESS_INFO } from '../constants/data';
 import { useAuth } from '../context/useAuth';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+import { supabase, isSupabaseConfigured, isProxiedSupabase } from '../lib/supabaseClient';
 import {
     isSupabaseNetworkError,
     LOCAL_BOOKINGS_EVENT,
@@ -253,27 +253,29 @@ const AdminDashboard = () => {
             };
         }
 
-        // Real-time subscription + 30s polling fallback (handles proxied environments)
-        const subscription = supabase
-            .channel('bookings-channel')
-            .on('postgres_changes', {
-                event: '*',
-                schema: 'public',
-                table: 'bookings'
-            }, () => {
-                fetchBookings();
-            })
-            .subscribe();
+        // Use 15s polling when proxied through Vercel HTTP rewrites (WebSockets don't proxy via static rewrites)
+        const subscription = !isProxiedSupabase
+            ? supabase
+                .channel('bookings-channel')
+                .on('postgres_changes', {
+                    event: '*',
+                    schema: 'public',
+                    table: 'bookings'
+                }, () => {
+                    fetchBookings();
+                })
+                .subscribe()
+            : null;
 
         const pollTimer = setInterval(() => {
             if (isMounted) fetchBookings();
-        }, 30000);
+        }, 15000);
 
         return () => {
             isMounted = false;
             clearInterval(pollTimer);
             window.removeEventListener(LOCAL_BOOKINGS_EVENT, handleLocalUpdate);
-            supabase.removeChannel(subscription);
+            if (subscription) supabase.removeChannel(subscription);
         };
     }, [fetchBookings, useLocalData]);
 
