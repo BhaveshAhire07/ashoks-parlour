@@ -2,18 +2,12 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { JOBS, BUSINESS_INFO } from '../constants/data';
 import { Briefcase, ArrowRight } from 'lucide-react';
+import { openWhatsApp } from '../utils/whatsapp';
 
 const Careers = () => {
     const handleApply = (jobTitle) => {
         const message = `Hi, I am interested in the ${jobTitle} position at Ashok's Men's Parlour.`;
-        const url = `https://wa.me/${BUSINESS_INFO.phone}?text=${encodeURIComponent(message)}`;
-        const a = document.createElement('a');
-        a.href = url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+        openWhatsApp(BUSINESS_INFO.phone, message);
     };
 
     return (

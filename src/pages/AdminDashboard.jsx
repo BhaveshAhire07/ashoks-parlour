@@ -1,11 +1,11 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-    LayoutDashboard, 
-    Users, 
-    Calendar, 
-    Scissors, 
-    Settings, 
+import {
+    LayoutDashboard,
+    Users,
+    Calendar,
+    Scissors,
+    Settings,
     LogOut,
     TrendingUp,
     Clock,
@@ -14,13 +14,9 @@ import {
     Search,
     Trash2,
     Edit3,
-    MoreVertical,
     ChevronRight,
-    MapPin,
-    Phone,
     Bell,
     Filter,
-    Download,
     Eye,
     Star,
     Shield,
@@ -32,12 +28,59 @@ import {
     Minus,
     FileDown,
     PlusCircle,
-    Menu
+    Menu,
+    Lock,
+    ShieldAlert,
+    RefreshCw
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { SERVICES, STAFF, BUSINESS_INFO } from '../constants/data';
-import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabaseClient';
+import { useAuth } from '../context/useAuth';
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+import {
+    isSupabaseNetworkError,
+    LOCAL_BOOKINGS_EVENT,
+    localCreateBooking,
+    localDeleteBooking,
+    localGetBookings,
+    localUpdateBookingStatus,
+} from '../lib/localStore';
+import { exportProtectedBookingsExcel } from '../utils/exportReport';
+import {
+    clearSecurityEvents,
+    getSecurityEvents,
+    logSecurityEvent,
+} from '../utils/security';
+import {
+    formatDisplayTime,
+    formatShortDate,
+    getLocalTodayISO,
+    parseTimeToHoursMinutes
+} from '../utils/time';
+
+const STORAGE_KEYS = {
+    staff: 'ashok_admin_staff',
+    services: 'ashok_admin_services',
+    settings: 'ashok_admin_settings',
+};
+
+const loadStoredJson = (key, fallback) => {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+    } catch {
+        return fallback;
+    }
+};
+
+const loadStoredServices = () => {
+    const stored = loadStoredJson(STORAGE_KEYS.services, null);
+    if (!Array.isArray(stored)) return SERVICES;
+    return stored.map(item => {
+        const defaultMatch = SERVICES.find(s => String(s.id) === String(item.id) || s.title === item.title);
+        return { ...item, icon: defaultMatch?.icon || Scissors };
+    });
+};
 
 const AdminDashboard = () => {
     const [activeTab, setActiveTab] = useState('Dashboard');
@@ -55,8 +98,13 @@ const AdminDashboard = () => {
     const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
     const [modalAction, setModalAction] = useState('recruit');
     const [selectedStaff, setSelectedStaff] = useState(null);
-    const [dashboardStaff, setDashboardStaff] = useState(STAFF);
+    const [dashboardStaff, setDashboardStaff] = useState(() => loadStoredJson(STORAGE_KEYS.staff, STAFF));
     const [staffForm, setStaffForm] = useState({ name: '', role: '', image: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&q=80&w=200&h=200' });
+    const [actionError, setActionError] = useState('');
+
+    useEffect(() => {
+        localStorage.setItem(STORAGE_KEYS.staff, JSON.stringify(dashboardStaff));
+    }, [dashboardStaff]);
 
     const openStaffModal = (action, staff = null) => {
         setModalAction(action);
@@ -87,28 +135,123 @@ const AdminDashboard = () => {
         setDashboardStaff(prev => prev.filter(s => s.id !== id));
     };
 
-    const { user, logout } = useAuth();
+    const { user, isOfflineMode, logout, verifyPassword } = useAuth();
+    const useLocalData = isOfflineMode || Boolean(user?.isLocalMode) || !isSupabaseConfigured || !supabase;
     const navigate = useNavigate();
+    const [securityEvents, setSecurityEvents] = useState(() => getSecurityEvents());
+
+    // Auto-lock admin session after 15 minutes of inactivity
+    useEffect(() => {
+        if (!user || user.role !== 'admin') return undefined;
+        const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+        let timeoutId;
+
+        const resetIdleTimer = () => {
+            clearTimeout(timeoutId);
+            timeoutId = setTimeout(async () => {
+                logSecurityEvent(
+                    'IDLE_SESSION_LOCK',
+                    `Admin session auto-locked due to 15m inactivity (${user.email}).`,
+                    'info'
+                );
+                await logout();
+                navigate('/login');
+            }, IDLE_TIMEOUT_MS);
+        };
+
+        const activityEvents = ['mousemove', 'keydown', 'click', 'scroll'];
+        activityEvents.forEach((evt) => window.addEventListener(evt, resetIdleTimer, { passive: true }));
+        resetIdleTimer();
+
+        return () => {
+            clearTimeout(timeoutId);
+            activityEvents.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
+        };
+    }, [user, logout, navigate]);
 
     const handleLogout = () => {
         logout();
         navigate('/login');
     };
 
-    // Supabase Bookings Data
+    // Bookings Data (Supabase with local demo fallback)
     const [bookings, setBookings] = useState([]);
 
-    const fetchBookings = async () => {
-        const { data, error } = await supabase
-            .from('bookings')
-            .select('*')
-            .order('created_at', { ascending: false });
+    const fetchBookings = useCallback(async () => {
+        if (useLocalData) {
+            setBookings(localGetBookings());
+            return;
+        }
 
-        if (!error) setBookings(data || []);
-    };
+        try {
+            const { data, error } = await supabase
+                .from('bookings')
+                .select('*')
+                .order('created_at', { ascending: false });
+
+            if (error) {
+                if (isSupabaseNetworkError(error)) {
+                    setBookings(localGetBookings());
+                } else {
+                    setActionError(error.message || 'Failed to load bookings.');
+                }
+                return;
+            }
+            setBookings(data || []);
+        } catch (err) {
+            if (isSupabaseNetworkError(err)) {
+                setBookings(localGetBookings());
+            } else {
+                setActionError(err?.message || 'Failed to load bookings.');
+            }
+        }
+    }, [useLocalData]);
 
     useEffect(() => {
-        fetchBookings();
+        let isMounted = true;
+
+        const loadInitialBookings = async () => {
+            if (useLocalData) {
+                if (isMounted) setBookings(localGetBookings());
+                return;
+            }
+
+            try {
+                const { data, error } = await supabase
+                    .from('bookings')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                if (!isMounted) return;
+                if (error) {
+                    if (isSupabaseNetworkError(error)) {
+                        setBookings(localGetBookings());
+                    } else {
+                        setActionError(error.message || 'Failed to load bookings.');
+                    }
+                    return;
+                }
+                setBookings(data || []);
+            } catch (err) {
+                if (isMounted && isSupabaseNetworkError(err)) {
+                    setBookings(localGetBookings());
+                }
+            }
+        };
+
+        loadInitialBookings();
+
+        const handleLocalUpdate = () => {
+            if (isMounted) setBookings(localGetBookings());
+        };
+        window.addEventListener(LOCAL_BOOKINGS_EVENT, handleLocalUpdate);
+
+        if (useLocalData || !supabase) {
+            return () => {
+                isMounted = false;
+                window.removeEventListener(LOCAL_BOOKINGS_EVENT, handleLocalUpdate);
+            };
+        }
 
         // Real-time subscription — new booking appears instantly
         const subscription = supabase
@@ -122,48 +265,80 @@ const AdminDashboard = () => {
             })
             .subscribe();
 
-        return () => supabase.removeChannel(subscription);
-    }, []);
+        return () => {
+            isMounted = false;
+            window.removeEventListener(LOCAL_BOOKINGS_EVENT, handleLocalUpdate);
+            supabase.removeChannel(subscription);
+        };
+    }, [fetchBookings, useLocalData]);
 
     // Booking Modal State
     const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
     const [bookingModalAction, setBookingModalAction] = useState('create');
     const [selectedBooking, setSelectedBooking] = useState(null);
-    const [bookingForm, setBookingForm] = useState({ name: '', date: '', time: '' });
+    const [bookingForm, setBookingForm] = useState({ name: '', phone: '', date: '', time: '' });
 
     const openBookingModal = (action, booking = null) => {
         setBookingModalAction(action);
         setSelectedBooking(booking);
         if (action === 'create') {
-            setBookingForm({ name: '', date: '', time: '' });
+            setBookingForm({ name: '', phone: '', date: getLocalTodayISO(), time: '10:00' });
         }
         setIsBookingModalOpen(true);
     };
 
     const closeBookingModal = () => {
         setIsBookingModalOpen(false);
-        setTimeout(() => { setSelectedBooking(null); setBookingForm({ name: '', date: '', time: '' }); }, 300);
+        setTimeout(() => { setSelectedBooking(null); setBookingForm({ name: '', phone: '', date: '', time: '' }); }, 300);
     };
 
     const handleCreateBooking = async () => {
-        await supabase
-            .from('bookings')
-            .insert({
-                customer_name: bookingForm.name || 'New Client',
-                customer_phone: '—',
-                services: ['General Service'],
-                date: bookingForm.date || new Date().toISOString().split('T')[0],
-                time: bookingForm.time || '10:00 AM',
-                professional_name: 'Any',
-                status: 'Pending',
-                total_price: '₹0'
-            });
+        setActionError('');
+        const payload = {
+            user_id: user?.id || null,
+            customer_name: bookingForm.name || 'New Client',
+            customer_phone: bookingForm.phone || '—',
+            services: ['General Service'],
+            date: bookingForm.date || getLocalTodayISO(),
+            time: bookingForm.time || '10:00',
+            professional_name: 'Any',
+            status: 'Pending',
+            total_price: '₹0'
+        };
+
+        if (useLocalData) {
+            localCreateBooking(payload);
+            fetchBookings();
+            closeBookingModal();
+            return;
+        }
+
+        const { error } = await supabase.from('bookings').insert(payload);
+        if (error) {
+            if (isSupabaseNetworkError(error)) {
+                localCreateBooking(payload);
+            } else {
+                setActionError(error.message || 'Could not create appointment.');
+                return;
+            }
+        }
         fetchBookings();
         closeBookingModal();
     };
 
     // Services State
-    const [dashboardServices, setDashboardServices] = useState(SERVICES);
+    const [dashboardServices, setDashboardServices] = useState(() => loadStoredServices());
+
+    useEffect(() => {
+        const serializable = dashboardServices.map((service) => ({
+            id: service.id,
+            title: service.title,
+            description: service.description,
+            price: service.price,
+            category: service.category,
+        }));
+        localStorage.setItem(STORAGE_KEYS.services, JSON.stringify(serializable));
+    }, [dashboardServices]);
     const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
     const [serviceModalAction, setServiceModalAction] = useState('create');
     const [selectedService, setSelectedService] = useState(null);
@@ -199,7 +374,7 @@ const AdminDashboard = () => {
     };
 
     // Settings State
-    const [settingsForm, setSettingsForm] = useState(BUSINESS_INFO);
+    const [settingsForm, setSettingsForm] = useState(() => loadStoredJson(STORAGE_KEYS.settings, BUSINESS_INFO));
     const [isSavingSettings, setIsSavingSettings] = useState(false);
 
     const handleSettingsChange = (field, value) => {
@@ -208,26 +383,58 @@ const AdminDashboard = () => {
 
     const handleDiscardSettings = () => {
         setSettingsForm(BUSINESS_INFO);
+        localStorage.removeItem(STORAGE_KEYS.settings);
     };
 
     const handleApplySettings = () => {
         setIsSavingSettings(true);
-        setTimeout(() => setIsSavingSettings(false), 1500);
+        localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settingsForm));
+        setTimeout(() => setIsSavingSettings(false), 1000);
     };
 
     const handleConfirmBooking = async (id) => {
-        await supabase
+        setActionError('');
+        if (useLocalData) {
+            localUpdateBookingStatus(id, 'Confirmed');
+            fetchBookings();
+            return;
+        }
+
+        const { error } = await supabase
             .from('bookings')
             .update({ status: 'Confirmed' })
             .eq('id', id);
+        if (error) {
+            if (isSupabaseNetworkError(error)) {
+                localUpdateBookingStatus(id, 'Confirmed');
+            } else {
+                setActionError(error.message || 'Failed to confirm booking.');
+                return;
+            }
+        }
         fetchBookings();
     };
 
     const handleDeleteBooking = async (id) => {
-        await supabase
+        setActionError('');
+        if (useLocalData) {
+            localDeleteBooking(id);
+            fetchBookings();
+            return;
+        }
+
+        const { error } = await supabase
             .from('bookings')
             .delete()
             .eq('id', id);
+        if (error) {
+            if (isSupabaseNetworkError(error)) {
+                localDeleteBooking(id);
+            } else {
+                setActionError(error.message || 'Failed to delete booking.');
+                return;
+            }
+        }
         fetchBookings();
     };
 
@@ -254,12 +461,26 @@ const AdminDashboard = () => {
         });
     }, [allBookings, searchQuery, statusFilter]);
 
+    const parsePriceAmount = (priceStr) => {
+        if (!priceStr) return 0;
+        const match = String(priceStr).replace(/,/g, '').match(/(\d+)/);
+        return match ? parseInt(match[1], 10) : 0;
+    };
+
+    const totalEstimatedRevenue = useMemo(() => {
+        return allBookings.reduce((sum, b) => sum + parsePriceAmount(b.price), 0);
+    }, [allBookings]);
+
+    const pendingCount = useMemo(() => {
+        return allBookings.filter(b => b.status === 'Pending').length;
+    }, [allBookings]);
+
     // Stats for Dashboard
     const stats = [
-        { label: 'Total Revenue', value: '₹1,24,500', icon: DollarSign, color: 'text-green-500', trend: '+12.5%', trendDir: 'up', tab: null, sparkline: "0,10 5,8 10,12 15,4 20,6 25,2 30,0" },
-        { label: 'Active Staff', value: STAFF.length.toString(), icon: Users, color: 'text-gold-500', trend: 'Stable', trendDir: 'neutral', tab: 'Staff Management', sparkline: "0,5 5,5 10,5 15,5 20,5 25,5 30,5" },
-        { label: 'Monthly Bookings', value: '342', icon: CalendarDays, color: 'text-blue-500', trend: '+8.2%', trendDir: 'up', tab: 'Appointments', sparkline: "0,12 5,10 10,8 15,9 20,5 25,3 30,0" },
-        { label: 'Pending Requests', value: '8', icon: Clock, color: 'text-orange-500', trend: '-2', trendDir: 'down', tab: 'Appointments', sparkline: "0,0 5,2 10,1 15,5 20,4 25,8 30,10" },
+        { label: 'Est. Revenue', value: `₹${totalEstimatedRevenue.toLocaleString('en-IN')}`, icon: DollarSign, color: 'text-green-500', trend: `${allBookings.length} total`, trendDir: 'up', tab: 'Appointments', sparkline: "0,10 5,8 10,12 15,4 20,6 25,2 30,0" },
+        { label: 'Active Staff', value: dashboardStaff.length.toString(), icon: Users, color: 'text-gold-500', trend: 'On Roster', trendDir: 'neutral', tab: 'Staff Management', sparkline: "0,5 5,5 10,5 15,5 20,5 25,5 30,5" },
+        { label: 'Total Bookings', value: allBookings.length.toString(), icon: CalendarDays, color: 'text-blue-500', trend: 'Live', trendDir: 'up', tab: 'Appointments', sparkline: "0,12 5,10 10,8 15,9 20,5 25,3 30,0" },
+        { label: 'Pending Requests', value: pendingCount.toString(), icon: Clock, color: 'text-orange-500', trend: pendingCount > 0 ? 'Action needed' : 'Clear', trendDir: pendingCount > 0 ? 'down' : 'neutral', tab: 'Appointments', sparkline: "0,0 5,2 10,1 15,5 20,4 25,8 30,10" },
     ];
 
     const menuItems = [
@@ -267,42 +488,123 @@ const AdminDashboard = () => {
         { icon: Calendar, label: 'Appointments' },
         { icon: Users, label: 'Staff Management' },
         { icon: Scissors, label: 'Services' },
+        { icon: ShieldAlert, label: 'Security' },
         { icon: Settings, label: 'Settings' },
     ];
 
-    // Revenue Data
-    const revenueData = [
-        { day: 'Mon', value: 400 },
-        { day: 'Tue', value: 600 },
-        { day: 'Wed', value: 500 },
-        { day: 'Thu', value: 800 },
-        { day: 'Fri', value: 1000 },
-        { day: 'Sat', value: 1200 },
-        { day: 'Sun', value: 900 }
-    ];
-    const maxRevenue = Math.max(...revenueData.map(d => d.value));
+    // Weekly revenue computed from bookings by weekday
+    const revenueData = useMemo(() => {
+        const dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        const totals = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
+        const jsDayToName = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        allBookings.forEach(b => {
+            if (!b.date) return;
+            const d = new Date(`${b.date}T00:00:00`);
+            if (Number.isNaN(d.getTime())) return;
+            const label = jsDayToName[d.getDay()];
+            totals[label] += parsePriceAmount(b.price);
+        });
+        return dayOrder.map(day => ({ day, value: totals[day] }));
+    }, [allBookings]);
+    const maxRevenue = Math.max(1, ...revenueData.map(d => d.value));
+
+    const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+    const [exportPassword, setExportPassword] = useState('');
+    const [exportError, setExportError] = useState('');
+    const [isExporting, setIsExporting] = useState(false);
+
+    const openExportModal = () => {
+        if (!user || user.role !== 'admin') {
+            setActionError('Access denied: Only administrators can export booking reports.');
+            return;
+        }
+        setExportPassword('');
+        setExportError('');
+        setIsExportModalOpen(true);
+    };
+
+    const closeExportModal = () => {
+        if (isExporting) return;
+        setIsExportModalOpen(false);
+        setExportPassword('');
+        setExportError('');
+    };
+
+    const handleProtectedExport = async (e) => {
+        e.preventDefault();
+        if (!user || user.role !== 'admin') {
+            setExportError('Unauthorized: Admin role required.');
+            return;
+        }
+        if (!exportPassword) {
+            setExportError('Please enter your admin password.');
+            return;
+        }
+
+        setExportError('');
+        setIsExporting(true);
+
+        try {
+            const authCheck = await verifyPassword(exportPassword);
+            if (!authCheck.success) {
+                setExportError(authCheck.error || 'Incorrect admin password.');
+                return;
+            }
+
+            // Always fetch fresh real-time bookings before exporting
+            let latestBookings = bookings;
+            let dataSourceLabel = useLocalData ? 'Local Demo Store (Real-Time)' : 'Supabase Live Database';
+
+            if (useLocalData) {
+                latestBookings = localGetBookings();
+            } else {
+                const { data, error } = await supabase
+                    .from('bookings')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                if (!error && data) {
+                    latestBookings = data;
+                    setBookings(data);
+                } else if (error && isSupabaseNetworkError(error)) {
+                    latestBookings = localGetBookings();
+                    dataSourceLabel = 'Local Demo Store (Real-Time)';
+                }
+            }
+
+            await exportProtectedBookingsExcel({
+                bookings: latestBookings,
+                adminUser: user,
+                password: exportPassword,
+                dataSourceLabel,
+            });
+
+            setIsExportModalOpen(false);
+            setExportPassword('');
+        } catch (err) {
+            setExportError(err?.message || 'Failed to generate protected Excel report.');
+        } finally {
+            setIsExporting(false);
+        }
+    };
 
     // Time utils
     const formatTime = (date) => date.toLocaleTimeString('en-US', { hour12: true, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
     const getNextUpcomingAppointmentId = () => {
-        const now = new Date();
-        const todayStr = now.toISOString().split('T')[0];
-        
+        const now = currentTime;
+        const todayStr = getLocalTodayISO();
+
         const todayBookings = allBookings
             .filter(b => b.date === todayStr && b.status !== 'Completed')
             .map(b => {
-                // Parse time like "10:30 AM"
-                const [time, modifier] = b.time.split(' ');
-                let [hours, minutes] = time.split(':');
-                if (hours === '12') hours = '00';
-                if (modifier === 'PM') hours = parseInt(hours, 10) + 12;
-                
+                const parsed = parseTimeToHoursMinutes(b.time);
+                if (!parsed) return null;
                 const bookingDate = new Date(now);
-                bookingDate.setHours(hours, minutes, 0, 0);
+                bookingDate.setHours(parsed.hours, parsed.minutes, 0, 0);
                 return { ...b, dateObj: bookingDate };
             })
-            .filter(b => b.dateObj > now)
+            .filter(b => b && b.dateObj > now)
             .sort((a, b) => a.dateObj - b.dateObj);
 
         return todayBookings.length > 0 ? todayBookings[0].id : null;
@@ -310,15 +612,13 @@ const AdminDashboard = () => {
     const nextUpcomingId = getNextUpcomingAppointmentId();
 
     const getCountdown = (timeStr) => {
-        const [time, modifier] = timeStr.split(' ');
-        let [hours, minutes] = time.split(':');
-        if (hours === '12') hours = '00';
-        if (modifier === 'PM') hours = parseInt(hours, 10) + 12;
-        
-        const now = new Date();
+        const parsed = parseTimeToHoursMinutes(timeStr);
+        if (!parsed) return '';
+
+        const now = currentTime;
         const target = new Date(now);
-        target.setHours(hours, minutes, 0, 0);
-        
+        target.setHours(parsed.hours, parsed.minutes, 0, 0);
+
         const diffMs = target - now;
         if (diffMs <= 0) return '';
         const diffMins = Math.floor(diffMs / 60000);
@@ -400,7 +700,7 @@ const AdminDashboard = () => {
                     </div>
                     <span className="text-[10px] uppercase tracking-widest font-bold text-gray-400 group-hover:text-white transition-colors">Recruit Staff</span>
                 </button>
-                <button onClick={() => console.log('Exporting...')} className="glass-card p-4 flex flex-col items-center justify-center gap-3 border border-white/5 hover:border-gold-500/30 hover:bg-gold-500/5 transition-all group rounded-2xl">
+                <button onClick={openExportModal} className="glass-card p-4 flex flex-col items-center justify-center gap-3 border border-white/5 hover:border-gold-500/30 hover:bg-gold-500/5 transition-all group rounded-2xl">
                     <div className="w-10 h-10 rounded-full bg-charcoal-950 flex items-center justify-center text-gold-500 group-hover:scale-110 transition-transform">
                         <FileDown size={18} />
                     </div>
@@ -450,8 +750,8 @@ const AdminDashboard = () => {
                                     <div className="flex items-center justify-between sm:justify-end gap-8 w-full sm:w-auto">
                                         <div className="text-right flex items-center gap-4 sm:block">
                                             <div className="text-left sm:text-right">
-                                                <p className="text-xs text-white font-bold">{booking.time}</p>
-                                                {booking.date === new Date().toISOString().split('T')[0] && booking.status !== 'Completed' && (
+                                                <p className="text-xs text-white font-bold">{formatDisplayTime(booking.time)}</p>
+                                                {booking.date === getLocalTodayISO() && booking.status !== 'Completed' && (
                                                     <p className="text-[10px] text-gold-500 font-black">{getCountdown(booking.time)}</p>
                                                 )}
                                             </div>
@@ -472,7 +772,7 @@ const AdminDashboard = () => {
                         <div className="flex items-center justify-between">
                             <div className="space-y-1">
                                 <p className="text-[10px] text-gray-500 uppercase tracking-widest font-black">Weekly Total</p>
-                                <p className="text-2xl text-white font-serif font-bold">₹24,500</p>
+                                <p className="text-2xl text-white font-serif font-bold">₹{totalEstimatedRevenue.toLocaleString('en-IN')}</p>
                             </div>
                             <TrendingUp className="text-green-500" size={32} />
                         </div>
@@ -547,6 +847,9 @@ const AdminDashboard = () => {
                             <option value="In-Progress" className="bg-charcoal-900">In-Progress</option>
                         </select>
                     </div>
+                    <button onClick={openExportModal} className="px-5 py-3 rounded-2xl bg-white/5 border border-white/10 text-gold-500 hover:bg-gold-500/10 transition-all text-xs font-bold uppercase tracking-widest flex items-center gap-2">
+                        <Lock size={15} /> Export Excel
+                    </button>
                     <button onClick={() => openBookingModal('create')} className="btn-gold !py-3 !px-8 rounded-2xl flex items-center gap-3 shadow-xl shadow-gold-500/10">
                         <Plus size={20} /> Create New
                     </button>
@@ -573,7 +876,7 @@ const AdminDashboard = () => {
                                 </span>
                             </div>
                             <div className="flex justify-between items-center text-xs text-gray-400">
-                                <span className="flex items-center gap-1.5"><CalendarDays size={14} className="text-gold-500/50" /> {new Date(item.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} @ {item.time}</span>
+                                <span className="flex items-center gap-1.5"><CalendarDays size={14} className="text-gold-500/50" /> {formatShortDate(item.date)} @ {formatDisplayTime(item.time)}</span>
                                 <span className="font-serif text-white font-bold">{item.price}</span>
                             </div>
                             <div className="flex gap-2 pt-3 border-t border-white/5">
@@ -622,8 +925,8 @@ const AdminDashboard = () => {
                                     </td>
                                     <td className="px-8 py-6">
                                         <div className="space-y-1">
-                                            <p className="text-xs text-white font-medium">{new Date(item.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>
-                                            <p className="text-[10px] text-gold-500 font-black uppercase tracking-widest">{item.time}</p>
+                                            <p className="text-xs text-white font-medium">{formatShortDate(item.date)}</p>
+                                            <p className="text-[10px] text-gold-500 font-black uppercase tracking-widest">{formatDisplayTime(item.time)}</p>
                                         </div>
                                     </td>
                                     <td className="px-8 py-6">
@@ -844,7 +1147,6 @@ const AdminDashboard = () => {
                                 <span className="text-sm text-gray-300 font-medium group-hover:text-white transition-colors">{day}</span>
                                 <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto">
                                     <span className="text-[10px] text-white font-black uppercase tracking-widest bg-charcoal-950 px-3 py-1.5 rounded-lg border border-white/5">08:00 AM - 10:00 PM</span>
-                                    <button className="text-[10px] text-gold-500 font-black uppercase tracking-widest hover:text-white transition-colors">Adjust</button>
                                 </div>
                             </div>
                         ))}
@@ -864,6 +1166,127 @@ const AdminDashboard = () => {
             </div>
         </motion.div>
     );
+
+    const renderSecurity = () => {
+        const threatCount = securityEvents.filter(
+            (e) => e.severity === 'high' || e.severity === 'critical'
+        ).length;
+
+        const defenses = [
+            { title: 'PBKDF2-SHA256 Password Hashing', desc: '100,000 iterations with random 16-byte salt; zero plaintext passwords stored.' },
+            { title: 'Brute-Force Rate Limiter', desc: 'Escalating lockout after 5 failed login or admin export password attempts.' },
+            { title: 'HMAC Session Integrity Guard', desc: 'Detects and invalidates tampered client session payloads automatically.' },
+            { title: 'Production Fallback Lock', desc: 'Offline local storage mode is strictly disabled in production builds.' },
+            { title: 'Encrypted Excel + Formula Guard', desc: 'AES-encrypted .xlsx reports with CWE-1236 formula injection sanitization.' },
+            { title: 'Admin 15m Idle Auto-Logout', desc: 'Automatically signs out inactive admin sessions and logs the event.' },
+        ];
+
+        return (
+            <motion.div
+                key="security"
+                initial={{ opacity: 0, scale: 0.98, y: 20 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.98, y: -20 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+                className="space-y-8"
+            >
+                <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <h1 className="text-3xl font-serif text-white mb-2">Security & Intrusion Monitor</h1>
+                        <p className="text-gray-500 text-sm uppercase tracking-widest font-bold">
+                            Active site defenses and real-time threat log
+                        </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setSecurityEvents(getSecurityEvents())}
+                            className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-bold uppercase tracking-widest text-gold-500 hover:bg-gold-500/10 transition-colors flex items-center gap-2"
+                        >
+                            <RefreshCw size={14} /> Refresh
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => { clearSecurityEvents(); setSecurityEvents([]); }}
+                            className="px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs font-bold uppercase tracking-widest text-red-400 hover:bg-red-500/20 transition-colors"
+                        >
+                            Clear Log
+                        </button>
+                    </div>
+                </header>
+
+                {threatCount > 0 && (
+                    <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-3">
+                        <ShieldAlert size={18} className="text-red-400 shrink-0" />
+                        <span>
+                            <strong>{threatCount}</strong> high/critical security alert(s) recorded (blocked unauthorized access, lockouts, or tampering).
+                        </span>
+                    </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {defenses.map((d) => (
+                        <div key={d.title} className="glass-card p-5 border border-white/5 space-y-2">
+                            <div className="flex items-center gap-2 text-green-400 text-xs font-bold uppercase tracking-wider">
+                                <CheckCircle size={14} /> Active
+                            </div>
+                            <h4 className="text-sm font-bold text-white">{d.title}</h4>
+                            <p className="text-xs text-gray-400 leading-relaxed">{d.desc}</p>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="glass-card p-6 md:p-8 border border-white/5">
+                    <div className="flex items-center justify-between mb-6">
+                        <h3 className="text-xl font-serif text-white">Security Audit Log</h3>
+                        <span className="text-[10px] uppercase tracking-widest text-gray-500 font-bold">
+                            {securityEvents.length} Event(s)
+                        </span>
+                    </div>
+
+                    {securityEvents.length === 0 ? (
+                        <p className="text-sm text-gray-500 py-8 text-center">No security events recorded yet.</p>
+                    ) : (
+                        <div className="space-y-3 max-h-[420px] overflow-y-auto custom-scrollbar pr-1">
+                            {securityEvents.map((evt) => (
+                                <div
+                                    key={evt.id}
+                                    className="p-4 rounded-2xl bg-charcoal-950 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                >
+                                    <div className="space-y-1">
+                                        <div className="flex items-center gap-2">
+                                            <span
+                                                className={`text-[9px] uppercase tracking-widest font-black px-2 py-0.5 rounded ${
+                                                    evt.severity === 'critical'
+                                                        ? 'bg-red-500/20 text-red-400'
+                                                        : evt.severity === 'high'
+                                                            ? 'bg-orange-500/20 text-orange-400'
+                                                            : evt.severity === 'medium'
+                                                                ? 'bg-yellow-500/20 text-yellow-400'
+                                                                : 'bg-green-500/10 text-green-400'
+                                                }`}
+                                            >
+                                                {evt.severity}
+                                            </span>
+                                            <span className="text-xs font-bold text-white">{evt.type}</span>
+                                        </div>
+                                        <p className="text-xs text-gray-400">{evt.details}</p>
+                                    </div>
+                                    <span className="text-[10px] text-gray-500 font-mono shrink-0">
+                                        {new Date(evt.timestamp).toLocaleString('en-IN')}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </motion.div>
+        );
+    };
+
+    if (!user || user.role !== 'admin') {
+        return null;
+    }
 
     return (
         <div className="min-h-screen bg-charcoal-950 flex font-sans selection:bg-gold-500 selection:text-charcoal-950">
@@ -899,7 +1322,13 @@ const AdminDashboard = () => {
                     {menuItems.map((item) => (
                         <button
                             key={item.label}
-                            onClick={() => { setActiveTab(item.label); setIsSidebarOpen(false); }}
+                            onClick={() => {
+                                setActiveTab(item.label);
+                                if (item.label === 'Security') {
+                                    setSecurityEvents(getSecurityEvents());
+                                }
+                                setIsSidebarOpen(false);
+                            }}
                             className={`w-full flex items-center justify-between px-6 py-5 rounded-3xl transition-all duration-500 group relative overflow-hidden ${activeTab === item.label ? 'bg-gold-500 text-charcoal-950 font-black shadow-2xl shadow-gold-500/20' : 'text-gray-500 hover:text-white hover:bg-white/5'}`}
                         >
                             <div className="flex items-center gap-5 relative z-10">
@@ -914,8 +1343,10 @@ const AdminDashboard = () => {
                 <div className="p-8 mt-auto border-t border-white/5">
                     <div className="bg-charcoal-950/50 rounded-3xl p-6 mb-8 border border-white/5">
                         <div className="flex items-center gap-3 mb-4">
-                            <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                            <span className="text-[10px] text-gray-500 uppercase tracking-widest font-black">System Online</span>
+                            <div className={`w-2 h-2 rounded-full animate-pulse ${useLocalData ? 'bg-gold-500' : 'bg-green-500'}`} />
+                            <span className="text-[10px] text-gray-500 uppercase tracking-widest font-black">
+                                {useLocalData ? 'Local Demo Mode' : 'System Online'}
+                            </span>
                         </div>
                         <p className="text-[10px] text-gray-600 leading-relaxed uppercase tracking-widest break-all">Logged in as <br /><span className="text-white">{user?.email}</span></p>
                     </div>
@@ -944,11 +1375,21 @@ const AdminDashboard = () => {
 
                     <div className="flex items-center gap-8">
                         <div className="flex items-center gap-4 pr-4 md:pr-8 border-r border-white/10">
-                            <button className="w-10 h-10 rounded-2xl bg-white/5 flex items-center justify-center text-gray-400 hover:text-gold-500 transition-colors relative">
+                            <button
+                                onClick={() => { setStatusFilter(pendingCount > 0 ? 'Pending' : 'All'); setActiveTab('Appointments'); }}
+                                title={pendingCount > 0 ? `${pendingCount} pending bookings` : 'View appointments'}
+                                className="w-10 h-10 rounded-2xl bg-white/5 flex items-center justify-center text-gray-400 hover:text-gold-500 transition-colors relative"
+                            >
                                 <Bell size={18} />
-                                <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-gold-500 rounded-full border-2 border-charcoal-950" />
+                                {pendingCount > 0 && (
+                                    <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-gold-500 rounded-full border-2 border-charcoal-950" />
+                                )}
                             </button>
-                            <button className="hidden md:flex w-10 h-10 rounded-2xl bg-white/5 items-center justify-center text-gray-400 hover:text-gold-500 transition-colors">
+                            <button
+                                onClick={() => setActiveTab('Appointments')}
+                                title="Search appointments"
+                                className="hidden md:flex w-10 h-10 rounded-2xl bg-white/5 items-center justify-center text-gray-400 hover:text-gold-500 transition-colors"
+                            >
                                 <Search size={18} />
                             </button>
                         </div>
@@ -967,11 +1408,20 @@ const AdminDashboard = () => {
 
                 {/* Viewport */}
                 <main className="flex-1 p-6 md:p-12 overflow-y-auto custom-scrollbar bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-gold-500/5 via-transparent to-transparent">
+                    {actionError && (
+                        <div className="mb-6 p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center justify-between">
+                            <span>{actionError}</span>
+                            <button type="button" onClick={() => setActionError('')} className="hover:text-white">
+                                <X size={14} />
+                            </button>
+                        </div>
+                    )}
                     <AnimatePresence mode='wait'>
                         {activeTab === 'Dashboard' && renderDashboard()}
                         {activeTab === 'Appointments' && renderAppointments()}
                         {activeTab === 'Staff Management' && renderStaff()}
                         {activeTab === 'Services' && renderServices()}
+                        {activeTab === 'Security' && renderSecurity()}
                         {activeTab === 'Settings' && renderSettings()}
                     </AnimatePresence>
                 </main>
@@ -1116,7 +1566,7 @@ const AdminDashboard = () => {
                                             </div>
                                             <div className="flex justify-between items-center border-b border-white/5 pb-4">
                                                 <span className="text-[10px] uppercase tracking-widest text-gray-500 font-bold">Schedule</span>
-                                                <span className="text-sm text-white font-medium">{selectedBooking.date} at {selectedBooking.time}</span>
+                                                <span className="text-sm text-white font-medium">{selectedBooking.date} at {formatDisplayTime(selectedBooking.time)}</span>
                                             </div>
                                             <div className="flex justify-between items-center border-b border-white/5 pb-4">
                                                 <span className="text-[10px] uppercase tracking-widest text-gray-500 font-bold">Professional</span>
@@ -1137,6 +1587,10 @@ const AdminDashboard = () => {
                                         <div className="space-y-2">
                                             <label className="text-[10px] uppercase tracking-widest text-gray-500 font-black ml-1">Client Name</label>
                                             <input type="text" value={bookingForm.name} onChange={(e) => setBookingForm({...bookingForm, name: e.target.value})} className="w-full bg-charcoal-950 border border-white/5 rounded-2xl py-4 px-6 text-white text-sm focus:border-gold-500 outline-none transition-all shadow-inner" placeholder="E.g., Michael Scott" />
+                                        </div>
+                                        <div className="space-y-2">
+                                            <label className="text-[10px] uppercase tracking-widest text-gray-500 font-black ml-1">Phone Number</label>
+                                            <input type="tel" value={bookingForm.phone} onChange={(e) => setBookingForm({...bookingForm, phone: e.target.value})} className="w-full bg-charcoal-950 border border-white/5 rounded-2xl py-4 px-6 text-white text-sm focus:border-gold-500 outline-none transition-all shadow-inner" placeholder="E.g., 9876543210" />
                                         </div>
                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-2">
@@ -1216,6 +1670,80 @@ const AdminDashboard = () => {
                                     </button>
                                 </div>
                             </div>
+                        </motion.div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* Protected Admin Excel Export Modal */}
+            <AnimatePresence>
+                {isExportModalOpen && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="fixed inset-0 z-[100] flex items-center justify-center px-6"
+                    >
+                        <div className="absolute inset-0 bg-black/70 backdrop-blur-sm cursor-pointer" onClick={closeExportModal} />
+
+                        <motion.div
+                            initial={{ scale: 0.95, opacity: 0, y: 20 }}
+                            animate={{ scale: 1, opacity: 1, y: 0 }}
+                            exit={{ scale: 0.95, opacity: 0, y: 20 }}
+                            transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                            className="relative w-full max-w-md bg-charcoal-900 border border-white/10 rounded-3xl shadow-[0_0_80px_rgba(0,0,0,0.8)] overflow-hidden"
+                        >
+                            <div className="absolute inset-0 bg-gradient-to-br from-gold-500/10 via-transparent to-transparent pointer-events-none" />
+
+                            <div className="flex items-center justify-between p-6 md:p-8 border-b border-white/5 relative z-10">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-xl bg-gold-500/10 border border-gold-500/20 flex items-center justify-center text-gold-500">
+                                        <Lock size={18} />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-xl font-serif text-white">Protected Admin Export</h3>
+                                        <p className="text-[10px] text-gray-500 uppercase tracking-widest font-bold mt-0.5">Encrypted Excel (.xlsx)</p>
+                                    </div>
+                                </div>
+                                <button onClick={closeExportModal} className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-gray-400 hover:text-white transition-colors">
+                                    <X size={18} />
+                                </button>
+                            </div>
+
+                            <form onSubmit={handleProtectedExport} className="p-6 md:p-8 space-y-5 relative z-10">
+                                <p className="text-xs text-gray-400 leading-relaxed">
+                                    Verify your admin password to fetch the latest real-time bookings and encrypt the Excel file so only an admin with this password can open it.
+                                </p>
+
+                                <div className="space-y-2">
+                                    <label className="text-[10px] uppercase tracking-widest text-gray-500 font-black ml-1">Admin Password</label>
+                                    <input
+                                        type="password"
+                                        required
+                                        autoFocus
+                                        value={exportPassword}
+                                        onChange={(e) => {
+                                            setExportPassword(e.target.value);
+                                            setExportError('');
+                                        }}
+                                        placeholder="Enter admin password"
+                                        className="w-full bg-charcoal-950 border border-white/5 rounded-2xl py-4 px-5 text-white text-sm focus:border-gold-500 outline-none transition-all shadow-inner"
+                                    />
+                                </div>
+
+                                {exportError && (
+                                    <p className="text-xs text-red-500">{exportError}</p>
+                                )}
+
+                                <button
+                                    type="submit"
+                                    disabled={isExporting}
+                                    className="w-full btn-gold !py-4 rounded-2xl flex items-center justify-center gap-2 disabled:opacity-60"
+                                >
+                                    <FileDown size={16} />
+                                    {isExporting ? 'Encrypting & Downloading...' : 'Download Protected .xlsx'}
+                                </button>
+                            </form>
                         </motion.div>
                     </motion.div>
                 )}

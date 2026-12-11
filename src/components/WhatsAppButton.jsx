@@ -2,19 +2,12 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { MessageCircle } from 'lucide-react';
 import { BUSINESS_INFO } from '../constants/data';
+import { openWhatsApp } from '../utils/whatsapp';
 
 const WhatsAppButton = () => {
     const handleClick = () => {
         const message = "Hi, I would like to know more about your services and book an appointment.";
-        const url = `https://wa.me/${BUSINESS_INFO.phone}?text=${encodeURIComponent(message)}`;
-        // Anchor click trick — opens WhatsApp app on mobile, web on desktop
-        const a = document.createElement('a');
-        a.href = url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+        openWhatsApp(BUSINESS_INFO.phone, message);
     };
 
     return (

@@ -1,29 +1,5 @@
 import { Scissors, Sun, UserCheck, Calendar } from 'lucide-react';
 
-export const PRODUCTS = [
-    {
-        id: 1,
-        title: "Lemongrass Tea Series",
-        description: "Premium shampoo and conditioner for daily care.",
-        price: "₹450",
-        image: "/branded-products.png"
-    },
-    {
-        id: 2,
-        title: "Essential Beard Oil",
-        description: "Nourishment for a softer, healthier beard.",
-        price: "₹350",
-        image: "/beard-oil.jpg"
-    },
-    {
-        id: 3,
-        title: "Styling Clay & Balm",
-        description: "Strong hold clay and conditioning balm.",
-        price: "₹400",
-        image: "/styling-clay.jpg"
-    }
-];
-
 export const STAFF = [
     {
         id: 1,
@@ -145,7 +121,6 @@ export const TESTIMONIALS = [
 
 export const NAV_LINKS = [
     { name: 'Services', href: '/home#services' },
-    { name: 'Products', href: '/home#products' },
     { name: 'About', href: '/home#about' },
     { name: 'Careers', href: '/careers' },
 ];

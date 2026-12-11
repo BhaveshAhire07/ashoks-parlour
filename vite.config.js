@@ -9,5 +9,16 @@ export default defineConfig({
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-cache',
     }
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'motion-vendor': ['framer-motion'],
+          'supabase-vendor': ['@supabase/supabase-js'],
+        }
+      }
+    }
   }
 })

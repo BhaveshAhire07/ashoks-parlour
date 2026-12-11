@@ -1,49 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Calendar, Clock, User, Phone, CheckCircle, ChevronRight, ChevronLeft, Scissors, Users } from 'lucide-react';
 import { SERVICES, STAFF, BUSINESS_INFO } from '../constants/data';
-import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabaseClient';
+import { useAuth } from '../context/useAuth';
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+import { isSupabaseNetworkError, localCreateBooking } from '../lib/localStore';
+import { openWhatsApp } from '../utils/whatsapp';
+import { formatDisplayTime, formatShortDate, getLocalTodayISO } from '../utils/time';
+import { sanitizePhone, sanitizeText } from '../utils/security';
 
-// Helper: opens WhatsApp app on mobile, web on desktop
-const openWhatsApp = (phone, message) => {
-    const encoded = encodeURIComponent(message);
-    const url = `https://wa.me/${phone}?text=${encoded}`;
-    // Use anchor click trick so mobile browsers open the app
-    const a = document.createElement('a');
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+const INITIAL_FORM_DATA = {
+    category: '',
+    services: [],
+    professional: null,
+    type: 'Individual',
+    name: null,
+    phone: null,
+    date: '',
+    time: ''
 };
 
 const BookingModal = ({ isOpen, onClose }) => {
-    const { user } = useAuth();
+    const { user, isOfflineMode } = useAuth();
     const [step, setStep] = useState(1);
-    const [formData, setFormData] = useState({
-        category: '',
-        services: [],
-        professional: null,
-        type: 'Individual',
-        name: '',
-        phone: '',
-        date: '',
-        time: ''
-    });
-
-    useEffect(() => {
-        if (user && isOpen) {
-            setFormData(prev => ({
-                ...prev,
-                name: user.name || '',
-                phone: user.phone || '',
-            }));
-        }
-    }, [user, isOpen]);
-
+    const [formData, setFormData] = useState(INITIAL_FORM_DATA);
     const [isSubmitted, setIsSubmitted] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [bookingError, setBookingError] = useState('');
+
+    const clientName = formData.name ?? user?.name ?? '';
+    const clientPhone = formData.phone ?? user?.phone ?? '';
 
     const categories = [...new Set(SERVICES.map(s => s.category))];
     const filteredServices = formData.category
@@ -55,9 +41,8 @@ const BookingModal = ({ isOpen, onClose }) => {
             const isSelected = prev.services.find(s => s.id === service.id);
             if (isSelected) {
                 return { ...prev, services: prev.services.filter(s => s.id !== service.id) };
-            } else {
-                return { ...prev, services: [...prev.services, service] };
             }
+            return { ...prev, services: [...prev.services, service] };
         });
     };
 
@@ -70,7 +55,7 @@ const BookingModal = ({ isOpen, onClose }) => {
                 hasConsult = true;
             } else {
                 const priceMatch = s.price.match(/₹(\d+)/);
-                if (priceMatch) min += parseInt(priceMatch[1]);
+                if (priceMatch) min += parseInt(priceMatch[1], 10);
             }
         });
         if (hasConsult) return `₹${min}+ (Consult)`;
@@ -80,67 +65,84 @@ const BookingModal = ({ isOpen, onClose }) => {
     const handleNext = () => setStep(prev => prev + 1);
     const handleBack = () => setStep(prev => prev - 1);
 
+    const handleClose = () => {
+        setBookingError('');
+        setIsSubmitted(false);
+        setStep(1);
+        setFormData(INITIAL_FORM_DATA);
+        onClose();
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
-        setIsSubmitted(true);
+        setBookingError('');
+        setIsSubmitting(true);
 
-        setTimeout(async () => {
-            const servicesList = formData.services.map(s => s.title).join(', ');
-            const totalPrice = calculateTotalPrice();
-            const message =
-                `*New Booking Request*\n\n` +
-                `*Type:* ${formData.type}\n` +
-                `*Services:* ${servicesList} (${formData.category})\n` +
-                `*Total Est:* ${totalPrice}\n` +
-                `*Professional:* ${formData.professional?.name || 'Any Professional'}\n` +
-                `*Date:* ${formData.date}\n` +
-                `*Time:* ${formData.time}\n` +
-                `*Client:* ${formData.name}\n` +
-                `*Phone:* ${formData.phone}`;
+        const safeClientName = sanitizeText(clientName || user?.name, 80);
+        const safeClientPhone = sanitizePhone(clientPhone || user?.phone);
+        const servicesList = formData.services.map(s => s.title).join(', ');
+        const totalPrice = calculateTotalPrice();
+        const formattedTime = formatDisplayTime(formData.time);
+        const message =
+            `*New Booking Request*\n\n` +
+            `*Type:* ${formData.type}\n` +
+            `*Services:* ${servicesList} (${formData.category})\n` +
+            `*Total Est:* ${totalPrice}\n` +
+            `*Professional:* ${formData.professional?.name || 'Any Professional'}\n` +
+            `*Date:* ${formData.date}\n` +
+            `*Time:* ${formattedTime}\n` +
+            `*Client:* ${safeClientName}\n` +
+            `*Phone:* ${safeClientPhone}`;
 
-            // Save to Supabase
-            if (user) {
-                const { error } = await supabase
-                    .from('bookings')
-                    .insert({
-                        user_id: user.id,
-                        customer_name: user.name,
-                        customer_phone: formData.phone || user.phone,
-                        customer_email: user.email,
-                        services: formData.services.map(s => s.title),
-                        category: formData.category,
-                        professional_name: formData.professional?.name || 'Any Professional',
-                        date: formData.date,
-                        time: formData.time,
-                        type: formData.type,
-                        total_price: calculateTotalPrice(),
-                        status: 'Pending',
-                    });
+        if (user) {
+            const payload = {
+                user_id: user.id,
+                customer_name: safeClientName,
+                customer_phone: safeClientPhone,
+                customer_email: user.email,
+                services: formData.services.map(s => s.title),
+                category: formData.category,
+                professional_name: formData.professional?.name || 'Any Professional',
+                date: formData.date,
+                time: formData.time,
+                type: formData.type,
+                total_price: totalPrice,
+                status: 'Pending',
+            };
 
-                if (error) {
-                    console.error('Booking error:', error);
+            if (isOfflineMode || user.isLocalMode || !isSupabaseConfigured || !supabase) {
+                localCreateBooking(payload);
+            } else {
+                try {
+                    const { error } = await supabase.from('bookings').insert(payload);
+                    if (error) {
+                        if (isSupabaseNetworkError(error)) {
+                            localCreateBooking(payload);
+                        } else {
+                            setIsSubmitting(false);
+                            setBookingError(error.message || 'Failed to save booking. Please try again.');
+                            return;
+                        }
+                    }
+                } catch (err) {
+                    if (isSupabaseNetworkError(err)) {
+                        localCreateBooking(payload);
+                    } else {
+                        setIsSubmitting(false);
+                        setBookingError(err?.message || 'Failed to save booking. Please try again.');
+                        return;
+                    }
                 }
             }
+        }
 
-            // Open WhatsApp — app on mobile, web on desktop
-            openWhatsApp(BUSINESS_INFO.phone, message);
+        setIsSubmitting(false);
+        setIsSubmitted(true);
+        openWhatsApp(BUSINESS_INFO.phone, message);
 
-            setTimeout(() => {
-                onClose();
-                setIsSubmitted(false);
-                setStep(1);
-                setFormData({
-                    category: '',
-                    services: [],
-                    professional: null,
-                    type: 'Individual',
-                    name: '',
-                    phone: '',
-                    date: '',
-                    time: ''
-                });
-            }, 2000);
-        }, 1500);
+        setTimeout(() => {
+            handleClose();
+        }, 2000);
     };
 
     const variants = {
@@ -157,7 +159,7 @@ const BookingModal = ({ isOpen, onClose }) => {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        onClick={onClose}
+                        onClick={handleClose}
                         className="absolute inset-0 bg-black/80 backdrop-blur-sm"
                     />
 
@@ -201,8 +203,8 @@ const BookingModal = ({ isOpen, onClose }) => {
                                         <div className="space-y-1">
                                             <p className="text-[10px] uppercase tracking-widest text-gold-500/50 font-bold">When</p>
                                             <p className="text-sm text-white font-medium">
-                                                {formData.date && new Date(formData.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                                                {formData.time && ` @ ${formData.time}`}
+                                                {formData.date && formatShortDate(formData.date)}
+                                                {formData.time && ` @ ${formatDisplayTime(formData.time)}`}
                                             </p>
                                         </div>
                                     )}
@@ -233,7 +235,7 @@ const BookingModal = ({ isOpen, onClose }) => {
                                     </div>
                                 </div>
                                 <button
-                                    onClick={onClose}
+                                    onClick={handleClose}
                                     className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/10 transition-all"
                                 >
                                     <X size={20} />
@@ -430,7 +432,7 @@ const BookingModal = ({ isOpen, onClose }) => {
                                                                         <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-gold-500 group-focus-within:scale-110 transition-transform" size={16} />
                                                                         <input
                                                                             type="date"
-                                                                            min={new Date().toISOString().split('T')[0]}
+                                                                            min={getLocalTodayISO()}
                                                                             value={formData.date}
                                                                             onChange={e => setFormData({ ...formData, date: e.target.value })}
                                                                             className="w-full bg-white/5 border border-white/5 rounded-xl py-3.5 pl-12 pr-4 text-white text-sm focus:border-gold-500 outline-none transition-all"
@@ -463,7 +465,7 @@ const BookingModal = ({ isOpen, onClose }) => {
                                                                         <User className="absolute left-4 top-1/2 -translate-y-1/2 text-gold-500 group-focus-within:scale-110 transition-transform" size={16} />
                                                                         <input
                                                                             type="text"
-                                                                            value={formData.name}
+                                                                            value={clientName}
                                                                             onChange={e => setFormData({ ...formData, name: e.target.value })}
                                                                             placeholder="Full Name"
                                                                             className="w-full bg-white/5 border border-white/5 rounded-xl py-3.5 pl-12 pr-4 text-white text-sm focus:border-gold-500 outline-none transition-all"
@@ -473,7 +475,7 @@ const BookingModal = ({ isOpen, onClose }) => {
                                                                         <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-gold-500 group-focus-within:scale-110 transition-transform" size={16} />
                                                                         <input
                                                                             type="tel"
-                                                                            value={formData.phone}
+                                                                            value={clientPhone}
                                                                             onChange={e => setFormData({ ...formData, phone: e.target.value })}
                                                                             placeholder="Phone Number"
                                                                             className="w-full bg-white/5 border border-white/5 rounded-xl py-3.5 pl-12 pr-4 text-white text-sm focus:border-gold-500 outline-none transition-all"
@@ -486,6 +488,10 @@ const BookingModal = ({ isOpen, onClose }) => {
                                                                 <div className="text-gold-500 shrink-0 mt-0.5"><CheckCircle size={14} /></div>
                                                                 <p className="text-[10px] text-gray-400 leading-relaxed uppercase tracking-wider font-medium">By clicking confirm, you'll be redirected to WhatsApp to complete your booking with the selected details.</p>
                                                             </div>
+
+                                                            {bookingError && (
+                                                                <p className="text-xs text-red-500">{bookingError}</p>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 </motion.div>
@@ -513,10 +519,10 @@ const BookingModal = ({ isOpen, onClose }) => {
                                     ) : (
                                         <button
                                             onClick={handleSubmit}
-                                            disabled={!formData.name || !formData.phone || !formData.date || !formData.time}
+                                            disabled={isSubmitting || !clientName || !clientPhone || !formData.date || !formData.time}
                                             className="btn-gold rounded-full disabled:opacity-30 disabled:hover:scale-100 disabled:cursor-not-allowed flex items-center gap-2 justify-center w-full sm:w-auto"
                                         >
-                                            Confirm Booking <ChevronRight size={18} />
+                                            {isSubmitting ? 'Saving...' : <>Confirm Booking <ChevronRight size={18} /></>}
                                         </button>
                                     )}
                                 </div>

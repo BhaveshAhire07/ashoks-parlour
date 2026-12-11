@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { BUSINESS_INFO, NAV_LINKS } from '../constants/data';
-import { Facebook, Instagram, Twitter, MapPin, Phone } from 'lucide-react';
+import { MapPin, Phone, ExternalLink } from 'lucide-react';
 
 const Footer = () => {
     return (
@@ -28,14 +28,14 @@ const Footer = () => {
                             Defining the gold standard of men's grooming in Dhule since {BUSINESS_INFO.foundedYear}. Experience the fusion of tradition and modern style.
                         </p>
 
-                        <div className="flex gap-4">
-                            <a href="#" className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-gray-400 hover:text-gold-500 hover:bg-gold-500/10 transition-all border border-white/5 hover:border-gold-500/20">
-                                <Instagram size={18} />
-                            </a>
-                            <a href="#" className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-gray-400 hover:text-gold-500 hover:bg-gold-500/10 transition-all border border-white/5 hover:border-gold-500/20">
-                                <Facebook size={18} />
-                            </a>
-                        </div>
+                        <a
+                            href={BUSINESS_INFO.mapsLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 text-xs text-gold-500 hover:text-gold-400 transition-colors font-bold uppercase tracking-widest"
+                        >
+                            <MapPin size={14} /> View on Google Maps <ExternalLink size={12} />
+                        </a>
                     </div>
 
                     {/* Quick Links */}
@@ -44,10 +44,10 @@ const Footer = () => {
                         <ul className="space-y-4">
                             {NAV_LINKS.map(link => (
                                 <li key={link.name}>
-                                    <a href={link.href} className="text-gray-500 hover:text-gold-500 transition-colors text-sm font-light flex items-center gap-2 group">
+                                    <Link to={link.href} className="text-gray-500 hover:text-gold-500 transition-colors text-sm font-light flex items-center gap-2 group">
                                         <span className="w-0 h-px bg-gold-500 group-hover:w-4 transition-all" />
                                         {link.name}
-                                    </a>
+                                    </Link>
                                 </li>
                             ))}
                         </ul>
@@ -74,7 +74,9 @@ const Footer = () => {
                             </li>
                             <li className="flex items-center gap-4">
                                 <Phone className="text-gold-500 shrink-0" size={18} />
-                                <span className="text-gray-500 text-sm font-light">+ {BUSINESS_INFO.phone}</span>
+                                <a href={`tel:+${BUSINESS_INFO.phone}`} className="text-gray-500 hover:text-gold-500 transition-colors text-sm font-light">
+                                    +{BUSINESS_INFO.phone.slice(0, 2)} {BUSINESS_INFO.phone.slice(2)}
+                                </a>
                             </li>
                             <li className="pt-4 border-t border-white/5">
                                 <div className="flex items-center gap-2">
@@ -91,9 +93,8 @@ const Footer = () => {
                 <div className="pt-12 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-6 text-gray-600 text-[10px] uppercase tracking-[0.2em] font-bold">
                     <p className="text-center md:text-left">&copy; {new Date().getFullYear()} {BUSINESS_INFO.name}. All rights reserved.</p>
                     <div className="flex flex-wrap gap-4 md:gap-8 justify-center">
-                        <Link to="/login" className="hover:text-gold-500 transition-colors">Admin Login</Link>
-                        <a href="#" className="hover:text-white transition-colors">Privacy Policy</a>
-                        <a href="#" className="hover:text-white transition-colors">Terms of Service</a>
+                        <Link to="/login" className="hover:text-gold-500 transition-colors">Sign In</Link>
+                        <Link to="/careers" className="hover:text-white transition-colors">Careers</Link>
                     </div>
                 </div>
             </div>
