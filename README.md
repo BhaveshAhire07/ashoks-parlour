@@ -5,26 +5,30 @@ A responsive web application and management portal for **Mr. Ashok Men's Parlour
 ## Features
 
 - **Premium UI/UX**: "Charcoal & Gold" theme with Framer Motion animations and Tailwind CSS.
+- **Stable Services Catalog**: Category-filtered and searchable services grid with a Service Details modal.
 - **WhatsApp-Integrated Booking**: A 4-step booking flow that saves appointments to Supabase and opens a pre-filled WhatsApp message.
-- **Authentication & Role-Based Access**: Customer registration/login, user profile with appointment history, and an admin management dashboard powered by Supabase.
+- **Authentication & Role-Based Access**: Customer registration/login, user profile with appointment history, and an Admin Dashboard powered by Supabase.
+- **Encrypted Admin Excel Reports**: Real-time `.xlsx` export with proper column widths, INR currency formatting, formula-injection sanitization, and password-based workbook encryption (accessible only by verified admins).
+- **Security & Intrusion Monitor**: Rate limiting / brute-force lockout, HMAC-signed local dev sessions, 15-minute admin idle auto-logout, CSP & security headers in `vercel.json`, and an admin audit log.
 - **Live Status**: Real-time "Open Now / Closed" indicator based on shop hours (8:00 AM - 10:00 PM).
-- **Responsive Design**: Mobile-first layout with dedicated mobile navigation and card views.
-- **SEO Optimized**: Meta tags and Open Graph metadata in `index.html`.
 
 ## Tech Stack
 
 - **Frontend**: React 19, Vite, React Router DOM
 - **Styling & Icons**: Tailwind CSS, Lucide React, Framer Motion
 - **Backend & Auth**: Supabase (`@supabase/supabase-js`)
+- **Excel Export**: `xlsx-populate` (lazy-loaded on export)
 
 ## Project Structure
 
-- `src/components/`: UI components (`Hero`, `Navbar`, `Services`, `Products`, `About`, `Testimonials`, `Careers`, `BookingModal`, `Footer`, etc.)
-- `src/constants/data.js`: Business info, services, products, staff, testimonials, and career openings
-- `src/context/`: Authentication provider and hooks
-- `src/lib/supabaseClient.js`: Supabase client configuration
+- `src/components/`: UI components (`Hero`, `Navbar`, `Services`, `About`, `Testimonials`, `Careers`, `BookingModal`, `Footer`, etc.)
+- `src/constants/data.js`: Business info, services, staff, testimonials, and career openings
+- `src/context/`: Authentication provider (`AuthContext.jsx`) and hook (`useAuth.js`)
+- `src/lib/`: Supabase client (`supabaseClient.js`) and development-only fallback store (`localStore.js`)
+- `src/utils/`: Security utilities (`security.js`), Excel export (`exportReport.js`), time helpers (`time.js`), and WhatsApp helper (`whatsapp.js`)
 - `src/pages/`: `Home`, `Login`, `UserProfile`, `AdminDashboard`
-- `public/`: Static media assets
+- `supabase/schema.sql`: Database tables, triggers, and Row Level Security (RLS) policies
+- `vercel.json`: SPA routing rewrites and HTTP security headers
 
 ## Getting Started
 
@@ -33,15 +37,25 @@ A responsive web application and management portal for **Mr. Ashok Men's Parlour
    npm install
    ```
 2. **Configure environment variables**:
-   Create a `.env` file with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-3. **Run the development server**:
+   Copy `.env.example` to `.env` and fill in your active Supabase credentials:
+   ```env
+   VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
+   ```
+3. **Set up Supabase database**:
+   Run [`supabase/schema.sql`](./supabase/schema.sql) in your Supabase **SQL Editor**, create your admin account, and promote it by setting `role = 'admin'` in `public.profiles`.
+4. **Run the development server**:
    ```bash
    npm run dev
    ```
-4. **Build for production**:
+5. **Build for production**:
    ```bash
    npm run build
    ```
+
+## Deploying on Vercel
+
+In **Vercel Project Settings → Environment Variables**, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, then trigger a **Redeploy** so Vite bundles the updated values.
 
 ## License
 
