@@ -1,11 +1,24 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { User, Lock, ArrowRight, Mail, CheckCircle, Phone, Shield } from 'lucide-react';
+import {
+    User,
+    Lock,
+    Mail,
+    CheckCircle,
+    Phone,
+    Shield,
+    LogIn,
+    UserPlus,
+    Eye,
+    EyeOff,
+    Calendar,
+    ArrowLeft
+} from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 
 const GoogleIcon = () => (
-    <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
         <path
             fill="#EA4335"
             d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12S6.8 21.5 12 21.5c6.9 0 9.1-4.8 9.1-7.3 0-.5-.1-.9-.1-1.3H12z"
@@ -28,6 +41,7 @@ const GoogleIcon = () => (
 const Login = () => {
     const [currentView, setCurrentView] = useState('signIn');
     const [formData, setFormData] = useState({ name: '', email: '', password: '', phone: '' });
+    const [showPassword, setShowPassword] = useState(false);
     const [isResetSent, setIsResetSent] = useState(false);
     const [statusMessage, setStatusMessage] = useState('');
     const [authError, setAuthError] = useState('');
@@ -41,6 +55,7 @@ const Login = () => {
         setAuthError('');
         setStatusMessage('');
         setIsResetSent(false);
+        setShowPassword(false);
     };
 
     const handleGoogleSignIn = async () => {
@@ -97,7 +112,7 @@ const Login = () => {
                 }
                 if (result.needsConfirmation) {
                     setStatusMessage('Account created! Please check your email to verify your account before signing in.');
-                    setCurrentView('signIn');
+                    switchView('signIn');
                 } else {
                     navigate('/home');
                 }
@@ -114,218 +129,306 @@ const Login = () => {
         }
     };
 
+    const renderQuickProviders = () => (
+        <div className="space-y-3">
+            <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={isGoogleLoading || isSubmitting}
+                className="w-full bg-charcoal-950 hover:bg-white/5 border border-white/10 hover:border-gold-500/40 text-white font-semibold text-xs py-3.5 px-4 rounded-xl flex items-center justify-center gap-3 transition-all disabled:opacity-60"
+            >
+                <GoogleIcon />
+                <span>{isGoogleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
+            </button>
+
+            <Link
+                to="/home"
+                className="w-full bg-charcoal-950 hover:bg-white/5 border border-white/10 hover:border-gold-500/40 text-gray-200 font-semibold text-xs py-3.5 px-4 rounded-xl flex items-center justify-center gap-3 transition-all"
+            >
+                <Calendar size={15} className="text-gold-500" />
+                <span>Continue as Guest (Book Appointment)</span>
+            </Link>
+        </div>
+    );
+
+    const renderDivider = () => (
+        <div className="flex items-center gap-3 my-5">
+            <div className="flex-1 h-px bg-white/10" />
+            <span className="text-[10px] uppercase tracking-[0.25em] text-gray-500 font-bold">OR</span>
+            <div className="flex-1 h-px bg-white/10" />
+        </div>
+    );
+
     return (
-        <div className="min-h-screen bg-charcoal-950 flex items-center justify-center px-4 py-12 md:px-6 md:py-20 relative overflow-hidden">
-            {/* Background Decorations */}
-            <div className="hidden md:block absolute top-0 right-0 w-[500px] h-[500px] bg-gold-500/5 blur-[120px] rounded-full translate-x-1/2 -translate-y-1/2" />
-            <div className="hidden md:block absolute bottom-0 left-0 w-[500px] h-[500px] bg-gold-500/5 blur-[120px] rounded-full -translate-x-1/2 translate-y-1/2" />
+        <div className="min-h-screen bg-charcoal-950 flex items-center justify-center px-4 py-10 md:px-6 md:py-16 relative overflow-hidden">
+            {/* Subtle Gold Background Glow */}
+            <div className="hidden md:block absolute top-0 right-0 w-[500px] h-[500px] bg-gold-500/5 blur-[120px] rounded-full translate-x-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="hidden md:block absolute bottom-0 left-0 w-[500px] h-[500px] bg-gold-500/5 blur-[120px] rounded-full -translate-x-1/2 translate-y-1/2 pointer-events-none" />
 
             <motion.div
-                initial={{ opacity: 0, y: 20 }}
+                initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="w-full max-w-md relative z-10"
+                className="w-full max-w-[440px] relative z-10"
             >
-                <div className="text-center mb-10">
-                    <div className="w-16 h-16 bg-gold-500 rounded-2xl flex items-center justify-center mx-auto mb-6 rotate-3 shadow-lg shadow-gold-500/20">
-                        {currentView === 'setupAdmin' ? (
-                            <Shield className="text-charcoal-950" size={32} />
-                        ) : (
-                            <User className="text-charcoal-950" size={32} />
-                        )}
+                {/* Brand Logo Header */}
+                <Link to="/home" className="flex items-center justify-center gap-3 mb-7 group">
+                    <div className="w-10 h-10 bg-gradient-to-br from-gold-400 to-gold-600 rounded-xl flex items-center justify-center rotate-3 group-hover:rotate-0 transition-transform shadow-lg shadow-gold-500/20">
+                        <span className="text-charcoal-950 font-serif text-xl font-black">A</span>
                     </div>
-                    <h2 className="font-serif text-3xl md:text-4xl text-white mb-2">
-                        {currentView === 'forgotPassword' ? 'Reset Password' :
-                            currentView === 'signUp' ? 'Create Account' :
-                                currentView === 'setupAdmin' ? 'Initialize Local Admin' : 'Welcome Back'}
-                    </h2>
-                    <p className="text-gray-500 text-sm tracking-widest uppercase">
-                        {currentView === 'forgotPassword' ? 'Recover your access' :
-                            currentView === 'signUp' ? 'Join our community' :
-                                currentView === 'setupAdmin' ? 'One-time local dev setup' : 'Sign in to your account'}
-                    </p>
-                </div>
+                    <div className="text-left">
+                        <span className="font-serif text-xl font-black text-gradient-gold block leading-none">Ashok&apos;s</span>
+                        <span className="text-[9px] uppercase tracking-[0.35em] text-gray-400 font-bold">Men&apos;s Parlour</span>
+                    </div>
+                </Link>
 
-                <div className="glass-card p-8 md:p-10">
-                    {(currentView === 'signIn' || currentView === 'signUp') && (
-                        <div className="mb-6 space-y-5">
-                            <button
-                                type="button"
-                                onClick={handleGoogleSignIn}
-                                disabled={isGoogleLoading || isSubmitting}
-                                className="w-full bg-white text-charcoal-950 hover:bg-gray-100 font-bold text-xs uppercase tracking-widest py-3.5 px-4 rounded-xl flex items-center justify-center gap-3 transition-all shadow-lg disabled:opacity-60"
-                            >
-                                <GoogleIcon />
-                                <span>{isGoogleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
-                            </button>
-
-                            <div className="flex items-center gap-3">
-                                <div className="flex-1 h-px bg-white/10" />
-                                <span className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-bold">or use email</span>
-                                <div className="flex-1 h-px bg-white/10" />
+                {/* Main Auth Card */}
+                <div className="bg-charcoal-900/90 backdrop-blur-xl border border-white/10 rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)] overflow-hidden">
+                    {/* Top Segmented Tabs (Login / Sign Up) */}
+                    {(currentView === 'signIn' || currentView === 'signUp') ? (
+                        <div className="pt-7 px-7 pb-2 flex justify-center">
+                            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-charcoal-950 border border-white/10">
+                                <button
+                                    type="button"
+                                    onClick={() => switchView('signIn')}
+                                    className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                                        currentView === 'signIn'
+                                            ? 'bg-gold-500 text-charcoal-950 shadow-md shadow-gold-500/20'
+                                            : 'text-gray-400 hover:text-white'
+                                    }`}
+                                >
+                                    <LogIn size={14} />
+                                    <span>Login</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => switchView('signUp')}
+                                    className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+                                        currentView === 'signUp'
+                                            ? 'bg-gold-500 text-charcoal-950 shadow-md shadow-gold-500/20'
+                                            : 'text-gray-400 hover:text-white'
+                                    }`}
+                                >
+                                    <UserPlus size={14} />
+                                    <span>Sign Up</span>
+                                </button>
                             </div>
+                        </div>
+                    ) : (
+                        <div className="pt-7 px-7 pb-2 text-center">
+                            <div className="w-11 h-11 bg-gold-500/10 border border-gold-500/30 rounded-xl flex items-center justify-center mx-auto mb-3 text-gold-500">
+                                {currentView === 'setupAdmin' ? <Shield size={20} /> : <Lock size={20} />}
+                            </div>
+                            <h2 className="font-serif text-2xl text-white">
+                                {currentView === 'setupAdmin' ? 'Initialize Local Admin' : 'Reset Password'}
+                            </h2>
+                            <p className="text-xs text-gray-500 mt-1">
+                                {currentView === 'setupAdmin'
+                                    ? 'One-time local development setup'
+                                    : 'Enter your email to receive a reset link'}
+                            </p>
                         </div>
                     )}
 
-                    <form onSubmit={handleSubmit} className="space-y-6" autoComplete="on">
-                        <AnimatePresence>
-                            {(currentView === 'signUp' || currentView === 'setupAdmin') && (
-                                <motion.div
-                                    initial={{ opacity: 0, height: 0 }}
-                                    animate={{ opacity: 1, height: 'auto' }}
-                                    exit={{ opacity: 0, height: 0 }}
-                                    className="space-y-6 mb-6"
-                                >
-                                    <div className="space-y-2">
-                                        <label className="text-[10px] uppercase tracking-[0.2em] text-gold-500/50 font-bold ml-1">Full Name</label>
-                                        <div className="relative group">
-                                            <User className="absolute left-4 top-1/2 -translate-y-1/2 text-gold-500 group-focus-within:scale-110 transition-transform" size={18} />
-                                            <input
-                                                type="text"
-                                                required={currentView === 'signUp' || currentView === 'setupAdmin'}
-                                                value={formData.name}
-                                                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                                className="w-full bg-charcoal-950 border border-white/5 rounded-xl py-4 pl-12 pr-4 text-white text-sm focus:border-gold-500/50 outline-none transition-all"
-                                                placeholder="Ram Patil"
-                                            />
-                                        </div>
-                                    </div>
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
+                    {/* Card Body */}
+                    <div className="p-6 md:p-7">
+                        <AnimatePresence mode="wait">
+                            <motion.div
+                                key={currentView}
+                                initial={{ opacity: 0, y: 8 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -8 }}
+                                transition={{ duration: 0.18 }}
+                            >
+                                {/* Sign Up puts Quick Providers ABOVE OR divider (matching reference layout) */}
+                                {currentView === 'signUp' && (
+                                    <>
+                                        {renderQuickProviders()}
+                                        {renderDivider()}
+                                    </>
+                                )}
 
-                        <div className="space-y-2">
-                            <label className="text-[10px] uppercase tracking-[0.2em] text-gold-500/50 font-bold ml-1">Email Address</label>
-                            <div className="relative group">
-                                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gold-500 group-focus-within:scale-110 transition-transform" size={18} />
-                                <input
-                                    type="email"
-                                    required
-                                    value={formData.email}
-                                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                    className="w-full bg-charcoal-950 border border-white/5 rounded-xl py-4 pl-12 pr-4 text-white text-sm focus:border-gold-500/50 outline-none transition-all"
-                                    placeholder="name@example.com"
-                                />
-                            </div>
-                        </div>
-
-                        <AnimatePresence>
-                            {currentView !== 'forgotPassword' && (
-                                <motion.div
-                                    initial={{ opacity: 0, height: 0 }}
-                                    animate={{ opacity: 1, height: 'auto' }}
-                                    exit={{ opacity: 0, height: 0 }}
-                                    className="space-y-2"
-                                >
-                                    <div className="flex justify-between items-center px-1">
-                                        <label className="text-[10px] uppercase tracking-[0.2em] text-gold-500/50 font-bold">Password</label>
-                                        {currentView === 'signIn' && (
-                                            <button type="button" onClick={() => switchView('forgotPassword')} className="text-[10px] uppercase tracking-widest text-gray-500 hover:text-gold-500 transition-colors font-bold">Forgot?</button>
-                                        )}
-                                    </div>
-                                    <div className="relative group">
-                                        <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gold-500 group-focus-within:scale-110 transition-transform" size={18} />
-                                        <input
-                                            type="password"
-                                            required={currentView !== 'forgotPassword'}
-                                            value={formData.password}
-                                            onChange={(e) => {
-                                                setFormData({ ...formData, password: e.target.value });
-                                                setAuthError('');
-                                            }}
-                                            className="w-full bg-charcoal-950 border border-white/5 rounded-xl py-4 pl-12 pr-4 text-white text-sm focus:border-gold-500/50 outline-none transition-all"
-                                            placeholder="••••••••"
-                                        />
-                                    </div>
+                                <form onSubmit={handleSubmit} className="space-y-4" autoComplete="on">
                                     {(currentView === 'signUp' || currentView === 'setupAdmin') && (
-                                        <p className="text-[10px] text-gray-500 ml-1">
-                                            Min 8 characters with uppercase, lowercase, and a number.
-                                        </p>
+                                        <div className="space-y-1.5">
+                                            <label className="text-xs font-medium text-gray-300 block">Full name</label>
+                                            <div className="relative">
+                                                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gold-500/70" size={16} />
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={formData.name}
+                                                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                                    className="w-full bg-charcoal-950 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-white text-sm placeholder:text-gray-600 focus:border-gold-500/60 outline-none transition-colors"
+                                                    placeholder="Enter your full name"
+                                                />
+                                            </div>
+                                        </div>
                                     )}
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
 
-                        <AnimatePresence>
-                            {(currentView === 'signUp' || currentView === 'setupAdmin') && (
-                                <motion.div
-                                    initial={{ opacity: 0, height: 0 }}
-                                    animate={{ opacity: 1, height: 'auto' }}
-                                    exit={{ opacity: 0, height: 0 }}
-                                    className="space-y-6 !mt-6"
-                                >
-                                    <div className="space-y-2">
-                                        <label className="text-[10px] uppercase tracking-[0.2em] text-gold-500/50 font-bold ml-1">Phone Number</label>
-                                        <div className="relative group">
-                                            <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-gold-500 group-focus-within:scale-110 transition-transform" size={18} />
+                                    <div className="space-y-1.5">
+                                        <label className="text-xs font-medium text-gray-300 block">Email address</label>
+                                        <div className="relative">
+                                            <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gold-500/70" size={16} />
                                             <input
-                                                type="tel"
-                                                value={formData.phone}
-                                                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                                                className="w-full bg-charcoal-950 border border-white/5 rounded-xl py-4 pl-12 pr-4 text-white text-sm focus:border-gold-500/50 outline-none transition-all"
-                                                placeholder="98********"
+                                                type="email"
+                                                required
+                                                value={formData.email}
+                                                onChange={(e) => {
+                                                    setFormData({ ...formData, email: e.target.value });
+                                                    setAuthError('');
+                                                }}
+                                                className="w-full bg-charcoal-950 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-white text-sm placeholder:text-gray-600 focus:border-gold-500/60 outline-none transition-colors"
+                                                placeholder="Enter your email address"
                                             />
                                         </div>
                                     </div>
-                                </motion.div>
-                            )}
+
+                                    {currentView !== 'forgotPassword' && (
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <label className="text-xs font-medium text-gray-300">Password</label>
+                                                {currentView === 'signIn' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => switchView('forgotPassword')}
+                                                        className="text-xs text-gold-500/90 hover:text-gold-400 font-medium transition-colors"
+                                                    >
+                                                        Forgot password?
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <div className="relative">
+                                                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gold-500/70" size={16} />
+                                                <input
+                                                    type={showPassword ? 'text' : 'password'}
+                                                    required
+                                                    value={formData.password}
+                                                    onChange={(e) => {
+                                                        setFormData({ ...formData, password: e.target.value });
+                                                        setAuthError('');
+                                                    }}
+                                                    className="w-full bg-charcoal-950 border border-white/10 rounded-xl py-3 pl-10 pr-11 text-white text-sm placeholder:text-gray-600 focus:border-gold-500/60 outline-none transition-colors"
+                                                    placeholder={currentView === 'signUp' ? 'Create a strong password' : 'Enter your password'}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowPassword((prev) => !prev)}
+                                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gold-500 transition-colors p-1"
+                                                >
+                                                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                                </button>
+                                            </div>
+                                            {(currentView === 'signUp' || currentView === 'setupAdmin') && (
+                                                <p className="text-[11px] text-gray-500">
+                                                    Min 8 characters with uppercase, lowercase, and a number.
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {(currentView === 'signUp' || currentView === 'setupAdmin') && (
+                                        <div className="space-y-1.5">
+                                            <label className="text-xs font-medium text-gray-300 block">Phone number</label>
+                                            <div className="relative">
+                                                <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gold-500/70" size={16} />
+                                                <input
+                                                    type="tel"
+                                                    value={formData.phone}
+                                                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                                                    className="w-full bg-charcoal-950 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-white text-sm placeholder:text-gray-600 focus:border-gold-500/60 outline-none transition-colors"
+                                                    placeholder="Enter your phone number"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {authError && (
+                                        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs leading-relaxed">
+                                            {authError}
+                                        </div>
+                                    )}
+
+                                    {statusMessage && (
+                                        <div className="p-3 rounded-xl bg-green-500/10 border border-green-500/20 text-green-400 text-xs leading-relaxed">
+                                            {statusMessage}
+                                        </div>
+                                    )}
+
+                                    <button
+                                        type="submit"
+                                        disabled={isResetSent || isSubmitting || isGoogleLoading}
+                                        className={`w-full btn-gold !py-3.5 rounded-xl flex items-center justify-center gap-2 !normal-case !tracking-normal !text-sm font-bold disabled:opacity-60 ${
+                                            isResetSent ? '!bg-green-500 hover:!bg-green-400 !text-white shadow-green-500/30' : ''
+                                        }`}
+                                    >
+                                        {isResetSent ? (
+                                            <><CheckCircle size={17} /> <span>Link Sent!</span></>
+                                        ) : isSubmitting ? (
+                                            <span>Please wait...</span>
+                                        ) : (
+                                            <span>
+                                                {currentView === 'forgotPassword' ? 'Send Reset Link' :
+                                                    currentView === 'signUp' ? 'Create an account' :
+                                                        currentView === 'setupAdmin' ? 'Create Local Admin' : 'Log In'}
+                                            </span>
+                                        )}
+                                    </button>
+                                </form>
+
+                                {/* Login puts Quick Providers BELOW OR divider (matching reference layout) */}
+                                {currentView === 'signIn' && (
+                                    <>
+                                        {renderDivider()}
+                                        {renderQuickProviders()}
+                                    </>
+                                )}
+                            </motion.div>
                         </AnimatePresence>
+                    </div>
 
-                        {authError && (
-                            <div className="mt-2 text-center">
-                                <p className="text-red-500 text-xs">{authError}</p>
-                            </div>
+                    {/* Card Bottom Footer Strip */}
+                    <div className="px-6 py-4 bg-charcoal-950/70 border-t border-white/5 text-center space-y-2">
+                        {currentView === 'signIn' ? (
+                            <p className="text-xs text-gray-400">
+                                Don&apos;t have an account yet?{' '}
+                                <button
+                                    type="button"
+                                    onClick={() => switchView('signUp')}
+                                    className="text-gold-500 font-bold hover:underline"
+                                >
+                                    Sign up
+                                </button>
+                            </p>
+                        ) : currentView === 'signUp' ? (
+                            <p className="text-xs text-gray-400">
+                                Already have an account?{' '}
+                                <button
+                                    type="button"
+                                    onClick={() => switchView('signIn')}
+                                    className="text-gold-500 font-bold hover:underline"
+                                >
+                                    Login
+                                </button>
+                            </p>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => switchView('signIn')}
+                                className="inline-flex items-center gap-1.5 text-xs text-gold-500 font-bold hover:underline"
+                            >
+                                <ArrowLeft size={14} /> Back to Login
+                            </button>
                         )}
 
-                        {statusMessage && (
-                            <div className="mt-2 text-center">
-                                <p className="text-green-400 text-xs">{statusMessage}</p>
-                            </div>
-                        )}
-
-                        <button
-                            type="submit"
-                            disabled={isResetSent || isSubmitting || isGoogleLoading}
-                            className={`w-full btn-gold !py-4 rounded-xl flex items-center justify-center gap-3 mt-4 disabled:opacity-60 ${isResetSent ? '!bg-green-500 hover:!bg-green-400 !text-white !border-green-500 shadow-green-500/30' : ''}`}
-                        >
-                            {isResetSent ? (
-                                <><CheckCircle size={18} /> <span>Link Sent!</span></>
-                            ) : isSubmitting ? (
-                                <span>Please wait...</span>
-                            ) : (
-                                <>
-                                    <span>
-                                        {currentView === 'forgotPassword' ? 'Send Reset Link' :
-                                            currentView === 'signUp' ? 'Create Account' :
-                                                currentView === 'setupAdmin' ? 'Create Local Admin' : 'Sign In'}
-                                    </span>
-                                    <ArrowRight size={18} />
-                                </>
-                            )}
-                        </button>
-                    </form>
-
-                    <div className="mt-8 pt-8 border-t border-white/5 text-center space-y-3">
-                        <p className="text-gray-500 text-xs">
-                            {currentView === 'signIn' ? (
-                                <>
-                                    Don't have an account?{' '}
-                                    <button type="button" onClick={() => switchView('signUp')} className="text-gold-500 font-bold hover:underline">Register Now</button>
-                                </>
-                            ) : (
-                                <>
-                                    Already have an account?{' '}
-                                    <button type="button" onClick={() => switchView('signIn')} className="text-gold-500 font-bold hover:underline">Sign In</button>
-                                </>
-                            )}
-                        </p>
-                        <p className="text-gray-500 text-xs">
-                            Just want to book an appointment?{' '}
-                            <Link to="/home" className="text-gold-500 font-bold hover:underline">Continue as Guest</Link>
-                        </p>
                         {canSetupLocalAdmin && currentView === 'signIn' && (
-                            <p className="text-gray-600 text-[11px]">
+                            <p className="text-[11px] text-gray-500">
                                 First time in offline dev?{' '}
-                                <button type="button" onClick={() => switchView('setupAdmin')} className="text-gold-500/80 hover:text-gold-500 underline">
+                                <button
+                                    type="button"
+                                    onClick={() => switchView('setupAdmin')}
+                                    className="text-gold-500/80 hover:text-gold-500 underline"
+                                >
                                     Initialize Local Admin
                                 </button>
                             </p>

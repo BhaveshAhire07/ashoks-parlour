@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+import { supabase, isSupabaseConfigured, isOAuthProviderEnabled } from '../lib/supabaseClient';
 import {
     isLocalFallbackAllowed,
     isSupabaseNetworkError,
@@ -403,6 +403,14 @@ export const AuthProvider = ({ children }) => {
     const loginWithGoogle = async () => {
         if (!isSupabaseConfigured || !supabase) {
             return { success: false, error: 'Google login requires a connected Supabase project.' };
+        }
+
+        const providerEnabled = await isOAuthProviderEnabled('google');
+        if (providerEnabled === false) {
+            return {
+                success: false,
+                error: 'Google Sign-In is not enabled in Supabase yet. Enable it in Supabase Dashboard → Authentication → Providers → Google, or use Email / Continue as Guest.',
+            };
         }
 
         try {

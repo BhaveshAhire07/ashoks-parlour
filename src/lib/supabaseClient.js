@@ -18,3 +18,17 @@ const effectiveSupabaseUrl = isProxiedSupabase
 export const supabase = isSupabaseConfigured
     ? createClient(effectiveSupabaseUrl, supabaseAnonKey)
     : null;
+
+export const isOAuthProviderEnabled = async (provider) => {
+    if (!isSupabaseConfigured || !effectiveSupabaseUrl) return false;
+    try {
+        const res = await fetch(`${effectiveSupabaseUrl}/auth/v1/settings`, {
+            headers: { apikey: supabaseAnonKey },
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        return Boolean(data?.external?.[provider]);
+    } catch {
+        return null;
+    }
+};
