@@ -11,7 +11,6 @@ import {
     UserPlus,
     Eye,
     EyeOff,
-    Calendar,
     ArrowLeft
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -38,6 +37,12 @@ const GoogleIcon = () => (
     </svg>
 );
 
+const AppleIcon = () => (
+    <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+    </svg>
+);
+
 const Login = () => {
     const [currentView, setCurrentView] = useState('signIn');
     const [formData, setFormData] = useState({ name: '', email: '', password: '', phone: '' });
@@ -46,9 +51,9 @@ const Login = () => {
     const [statusMessage, setStatusMessage] = useState('');
     const [authError, setAuthError] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+    const [oauthLoading, setOauthLoading] = useState(null);
     const navigate = useNavigate();
-    const { login, loginWithGoogle, register, setupLocalAdmin, resetPassword, canSetupLocalAdmin } = useAuth();
+    const { login, loginWithGoogle, loginWithApple, register, setupLocalAdmin, resetPassword, canSetupLocalAdmin } = useAuth();
 
     const switchView = (view) => {
         setCurrentView(view);
@@ -58,17 +63,17 @@ const Login = () => {
         setShowPassword(false);
     };
 
-    const handleGoogleSignIn = async () => {
+    const handleOAuthSignIn = async (provider) => {
         setAuthError('');
         setStatusMessage('');
-        setIsGoogleLoading(true);
+        setOauthLoading(provider);
         try {
-            const result = await loginWithGoogle();
+            const result = provider === 'apple' ? await loginWithApple() : await loginWithGoogle();
             if (!result.success) {
                 setAuthError(result.error);
             }
         } finally {
-            setIsGoogleLoading(false);
+            setOauthLoading(null);
         }
     };
 
@@ -133,21 +138,23 @@ const Login = () => {
         <div className="space-y-3">
             <button
                 type="button"
-                onClick={handleGoogleSignIn}
-                disabled={isGoogleLoading || isSubmitting}
+                onClick={() => handleOAuthSignIn('google')}
+                disabled={Boolean(oauthLoading) || isSubmitting}
                 className="w-full bg-charcoal-950 hover:bg-white/5 border border-white/10 hover:border-gold-500/40 text-white font-semibold text-xs py-3.5 px-4 rounded-xl flex items-center justify-center gap-3 transition-all disabled:opacity-60"
             >
                 <GoogleIcon />
-                <span>{isGoogleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
+                <span>{oauthLoading === 'google' ? 'Connecting to Google...' : 'Continue with Google'}</span>
             </button>
 
-            <Link
-                to="/home"
-                className="w-full bg-charcoal-950 hover:bg-white/5 border border-white/10 hover:border-gold-500/40 text-gray-200 font-semibold text-xs py-3.5 px-4 rounded-xl flex items-center justify-center gap-3 transition-all"
+            <button
+                type="button"
+                onClick={() => handleOAuthSignIn('apple')}
+                disabled={Boolean(oauthLoading) || isSubmitting}
+                className="w-full bg-charcoal-950 hover:bg-white/5 border border-white/10 hover:border-gold-500/40 text-white font-semibold text-xs py-3.5 px-4 rounded-xl flex items-center justify-center gap-3 transition-all disabled:opacity-60"
             >
-                <Calendar size={15} className="text-gold-500" />
-                <span>Continue as Guest (Book Appointment)</span>
-            </Link>
+                <AppleIcon />
+                <span>{oauthLoading === 'apple' ? 'Connecting to Apple...' : 'Continue with Apple'}</span>
+            </button>
         </div>
     );
 
@@ -357,7 +364,7 @@ const Login = () => {
 
                                     <button
                                         type="submit"
-                                        disabled={isResetSent || isSubmitting || isGoogleLoading}
+                                        disabled={isResetSent || isSubmitting || Boolean(oauthLoading)}
                                         className={`w-full btn-gold !py-3.5 rounded-xl flex items-center justify-center gap-2 !normal-case !tracking-normal !text-sm font-bold disabled:opacity-60 ${
                                             isResetSent ? '!bg-green-500 hover:!bg-green-400 !text-white shadow-green-500/30' : ''
                                         }`}
@@ -433,6 +440,12 @@ const Login = () => {
                                 </button>
                             </p>
                         )}
+
+                        <p className="text-[11px] text-gray-500">
+                            <Link to="/home" className="hover:text-gold-500 transition-colors">
+                                Continue as Guest
+                            </Link>
+                        </p>
                     </div>
                 </div>
             </motion.div>

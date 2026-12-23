@@ -400,37 +400,41 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: 'Unable to verify password.' };
     };
 
-    const loginWithGoogle = async () => {
+    const loginWithProvider = async (provider) => {
+        const label = provider === 'apple' ? 'Apple' : 'Google';
         if (!isSupabaseConfigured || !supabase) {
-            return { success: false, error: 'Google login requires a connected Supabase project.' };
+            return { success: false, error: `${label} login requires a connected Supabase project.` };
         }
 
-        const providerEnabled = await isOAuthProviderEnabled('google');
+        const providerEnabled = await isOAuthProviderEnabled(provider);
         if (providerEnabled === false) {
             return {
                 success: false,
-                error: 'Google Sign-In is not enabled in Supabase yet. Enable it in Supabase Dashboard → Authentication → Providers → Google, or use Email / Continue as Guest.',
+                error: `${label} Sign-In is not enabled in Supabase yet. Enable it in Supabase Dashboard → Authentication → Providers → ${label}, or sign in with Email.`,
             };
         }
 
         try {
             const { error } = await supabase.auth.signInWithOAuth({
-                provider: 'google',
+                provider,
                 options: {
                     redirectTo: `${window.location.origin}/home`,
                 },
             });
             if (error) {
-                return { success: false, error: error.message || 'Unable to start Google login.' };
+                return { success: false, error: error.message || `Unable to start ${label} login.` };
             }
             return { success: true };
         } catch (err) {
             if (isSupabaseNetworkError(err)) {
                 return { success: false, error: 'Authentication service is currently unreachable.' };
             }
-            return { success: false, error: err?.message || 'Unable to start Google login.' };
+            return { success: false, error: err?.message || `Unable to start ${label} login.` };
         }
     };
+
+    const loginWithGoogle = () => loginWithProvider('google');
+    const loginWithApple = () => loginWithProvider('apple');
 
     const logout = async () => {
         localLogout();
@@ -452,6 +456,7 @@ export const AuthProvider = ({ children }) => {
                 canSetupLocalAdmin: isOfflineMode && isLocalFallbackAllowed && !hasLocalAdmin,
                 login,
                 loginWithGoogle,
+                loginWithApple,
                 register,
                 setupLocalAdmin,
                 resetPassword,
