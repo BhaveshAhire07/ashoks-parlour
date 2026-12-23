@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/useAuth';
 import { logSecurityEvent } from './utils/security';
@@ -43,15 +43,9 @@ const PageLoader = () => (
 const AppContent = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const location = useLocation();
-  const navigate = useNavigate();
-  const { user } = useAuth();
 
   const handleOpenBooking = () => {
-    if (!user) {
-      navigate('/login');
-    } else {
-      setIsModalOpen(true);
-    }
+    setIsModalOpen(true);
   };
 
   // Hide main navigation and footers on specific standalone pages

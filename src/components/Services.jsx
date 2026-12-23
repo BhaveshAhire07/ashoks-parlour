@@ -2,14 +2,12 @@ import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, X, ArrowRight, MessageCircle } from 'lucide-react';
 import { SERVICES, BUSINESS_INFO } from '../constants/data';
-import { useAuth } from '../context/useAuth';
 import { openWhatsApp } from '../utils/whatsapp';
 
 const Services = ({ onOpenBooking }) => {
     const [activeCategory, setActiveCategory] = useState('All');
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedService, setSelectedService] = useState(null);
-    const { user } = useAuth();
 
     const categories = useMemo(
         () => ['All', ...new Set(SERVICES.filter(s => s.category).map(s => s.category))],
@@ -146,7 +144,7 @@ const Services = ({ onOpenBooking }) => {
                                             <div className="flex items-center justify-between pt-6 border-t border-white/10 relative mt-auto">
                                                 <div className="absolute top-[-1px] left-0 w-0 h-px bg-gradient-to-r from-gold-500 to-transparent group-hover:w-full transition-all duration-500" />
                                                 <span className="text-xl font-serif text-white font-bold min-w-0">
-                                                    {user ? (service.price || 'Consult') : <span className="text-sm text-gold-500/60 italic">Login to view</span>}
+                                                    {service.price || 'Consult'}
                                                 </span>
                                                 <button
                                                     type="button"
@@ -214,7 +212,7 @@ const Services = ({ onOpenBooking }) => {
                             <div className="p-4 rounded-2xl bg-charcoal-950 border border-white/5 flex items-center justify-between mb-6">
                                 <span className="text-[10px] uppercase tracking-widest text-gray-500 font-bold">Pricing</span>
                                 <span className="text-lg font-serif font-bold text-gold-500">
-                                    {user ? (selectedService.price || 'Consult') : 'Sign in to view'}
+                                    {selectedService.price || 'Consult'}
                                 </span>
                             </div>
 

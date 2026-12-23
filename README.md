@@ -6,8 +6,8 @@ A responsive web application and management portal for **Mr. Ashok Men's Parlour
 
 - **Premium UI/UX**: "Charcoal & Gold" theme with Framer Motion animations and Tailwind CSS.
 - **Stable Services Catalog**: Category-filtered and searchable services grid with a Service Details modal.
-- **WhatsApp-Integrated Booking**: A 4-step booking flow that saves appointments to Supabase and opens a pre-filled WhatsApp message.
-- **Authentication & Role-Based Access**: Customer registration/login, user profile with appointment history, and an Admin Dashboard powered by Supabase.
+- **WhatsApp-Integrated Guest & Member Booking**: Customers can browse prices and book directly as guests without logging in, or sign in to track appointment history.
+- **Authentication & Role-Based Access**: One-tap **Continue with Google** OAuth for customers, email/password authentication for Admin/staff, user profile with appointment history, and an Admin Dashboard powered by Supabase.
 - **Encrypted Admin Excel Reports**: Real-time `.xlsx` export with proper column widths, INR currency formatting, formula-injection sanitization, and password-based workbook encryption (accessible only by verified admins).
 - **Security & Intrusion Monitor**: Rate limiting / brute-force lockout, HMAC-signed local dev sessions, 15-minute admin idle auto-logout, CSP & security headers in `vercel.json`, and an admin audit log.
 - **Live Status**: Real-time "Open Now / Closed" indicator based on shop hours (8:00 AM - 10:00 PM).
@@ -44,6 +44,7 @@ A responsive web application and management portal for **Mr. Ashok Men's Parlour
    ```
 3. **Set up Supabase database**:
    Run [`supabase/schema.sql`](./supabase/schema.sql) in your Supabase **SQL Editor**, create your admin account, and promote it by setting `role = 'admin'` in `public.profiles`.
+   - *(Optional for Google Login)*: In Supabase **Authentication → Providers → Google**, enable Google and paste your Google Cloud OAuth Client ID & Secret, and add `https://your-domain.vercel.app/home` to **Authentication → URL Configuration → Redirect URLs**.
 4. **Run the development server**:
    ```bash
    npm run dev

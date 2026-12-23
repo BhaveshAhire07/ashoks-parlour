@@ -94,44 +94,43 @@ const BookingModal = ({ isOpen, onClose }) => {
             `*Client:* ${safeClientName}\n` +
             `*Phone:* ${safeClientPhone}`;
 
-        if (user) {
-            const payload = {
-                user_id: user.id,
-                customer_name: safeClientName,
-                customer_phone: safeClientPhone,
-                customer_email: user.email,
-                services: formData.services.map(s => s.title),
-                category: formData.category,
-                professional_name: formData.professional?.name || 'Any Professional',
-                date: formData.date,
-                time: formData.time,
-                type: formData.type,
-                total_price: totalPrice,
-                status: 'Pending',
-            };
+        const payload = {
+            user_id: user?.id || null,
+            customer_name: safeClientName,
+            customer_phone: safeClientPhone,
+            customer_email: user?.email || null,
+            services: formData.services.map(s => s.title),
+            category: formData.category,
+            professional_name: formData.professional?.name || 'Any Professional',
+            date: formData.date,
+            time: formData.time,
+            type: formData.type,
+            total_price: totalPrice,
+            status: 'Pending',
+        };
 
-            if (isOfflineMode || user.isLocalMode || !isSupabaseConfigured || !supabase) {
-                localCreateBooking(payload);
-            } else {
-                try {
-                    const { error } = await supabase.from('bookings').insert(payload);
-                    if (error) {
-                        if (isSupabaseNetworkError(error)) {
-                            localCreateBooking(payload);
-                        } else {
-                            setIsSubmitting(false);
-                            setBookingError(error.message || 'Failed to save booking. Please try again.');
-                            return;
-                        }
-                    }
-                } catch (err) {
-                    if (isSupabaseNetworkError(err)) {
+        if (isOfflineMode || user?.isLocalMode || !isSupabaseConfigured || !supabase) {
+            localCreateBooking(payload);
+        } else {
+            try {
+                const { error } = await supabase.from('bookings').insert(payload);
+                if (error) {
+                    if (isSupabaseNetworkError(error)) {
                         localCreateBooking(payload);
-                    } else {
+                    } else if (user) {
                         setIsSubmitting(false);
-                        setBookingError(err?.message || 'Failed to save booking. Please try again.');
+                        setBookingError(error.message || 'Failed to save booking. Please try again.');
                         return;
                     }
+                    // For guest bookings, allow WhatsApp handoff even if guest DB insert policy isn't applied yet
+                }
+            } catch (err) {
+                if (isSupabaseNetworkError(err)) {
+                    localCreateBooking(payload);
+                } else if (user) {
+                    setIsSubmitting(false);
+                    setBookingError(err?.message || 'Failed to save booking. Please try again.');
+                    return;
                 }
             }
         }

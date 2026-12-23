@@ -24,7 +24,7 @@ begin
   insert into public.profiles (id, name, phone, role)
   values (
     new.id,
-    new.raw_user_meta_data->>'name',
+    coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name'),
     new.raw_user_meta_data->>'phone',
     'user'
   )
@@ -64,6 +64,10 @@ create policy "Users manage own bookings" on public.bookings
 drop policy if exists "Users insert own bookings" on public.bookings;
 create policy "Users insert own bookings" on public.bookings
   for insert with check (auth.uid() = user_id and status = 'Pending');
+
+drop policy if exists "Guests insert pending bookings" on public.bookings;
+create policy "Guests insert pending bookings" on public.bookings
+  for insert to anon with check (user_id is null and status = 'Pending');
 
 drop policy if exists "Admins manage all bookings" on public.bookings;
 create policy "Admins manage all bookings" on public.bookings

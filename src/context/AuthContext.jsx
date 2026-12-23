@@ -34,7 +34,14 @@ const fetchUserProfile = async (authUser) => {
     return {
         id: authUser.id,
         email: authUser.email,
-        name: sanitizeText(profile?.name || authUser.user_metadata?.name || authUser.email?.split('@')[0] || 'Customer', 80),
+        name: sanitizeText(
+            profile?.name ||
+            authUser.user_metadata?.full_name ||
+            authUser.user_metadata?.name ||
+            authUser.email?.split('@')[0] ||
+            'Customer',
+            80
+        ),
         phone: sanitizePhone(profile?.phone || authUser.user_metadata?.phone || ''),
         role: profile?.role || 'user',
         isLocalMode: false,
@@ -393,6 +400,30 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: 'Unable to verify password.' };
     };
 
+    const loginWithGoogle = async () => {
+        if (!isSupabaseConfigured || !supabase) {
+            return { success: false, error: 'Google login requires a connected Supabase project.' };
+        }
+
+        try {
+            const { error } = await supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                    redirectTo: `${window.location.origin}/home`,
+                },
+            });
+            if (error) {
+                return { success: false, error: error.message || 'Unable to start Google login.' };
+            }
+            return { success: true };
+        } catch (err) {
+            if (isSupabaseNetworkError(err)) {
+                return { success: false, error: 'Authentication service is currently unreachable.' };
+            }
+            return { success: false, error: err?.message || 'Unable to start Google login.' };
+        }
+    };
+
     const logout = async () => {
         localLogout();
         if (isSupabaseConfigured && supabase) {
@@ -412,6 +443,7 @@ export const AuthProvider = ({ children }) => {
                 isOfflineMode,
                 canSetupLocalAdmin: isOfflineMode && isLocalFallbackAllowed && !hasLocalAdmin,
                 login,
+                loginWithGoogle,
                 register,
                 setupLocalAdmin,
                 resetPassword,
